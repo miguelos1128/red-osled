@@ -319,6 +319,41 @@ button {
     width: auto;
 }
 
+.configuracion-reactivacion-form {
+    max-width: 560px;
+}
+
+.configuracion-reactivacion-form > label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    color: #34495e;
+    font-weight: 600;
+}
+
+.configuracion-reactivacion-input {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 180px;
+}
+
+.configuracion-reactivacion-input input {
+    width: 100%;
+    margin: 0;
+}
+
+.configuracion-reactivacion-form > .button {
+    width: auto;
+    margin-top: 12px;
+}
+
+.configuracion-reactivacion-ayuda {
+    margin: 12px 0 0;
+    color: #64748b;
+    font-size: 0.9rem;
+}
+
 .btn-secundario-paquete {
     background: #6b7280;
 }
@@ -3090,6 +3125,27 @@ td {
     border-bottom: 0;
     background: #f8f9fa;
     font-size: 1.08em;
+}
+
+.resumen-reactivacion-pendiente {
+    display: grid;
+    gap: 8px;
+    margin: -6px 0 18px;
+    padding: 12px 14px;
+    border: 1px solid #f1bd5d;
+    border-radius: 8px;
+    background: #fff9e8;
+    color: #7c4a03;
+}
+
+.resumen-reactivacion-pendiente > strong {
+    color: #9a5a00;
+}
+
+.resumen-reactivacion-pendiente > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
 }
 
 .acciones-pago-exitoso {

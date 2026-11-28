@@ -454,6 +454,41 @@ async function asegurarColumnaActivoLocalidades() {
     });
 }
 
+async function asegurarConfiguracionReactivacion() {
+    await db.query(
+        `CREATE TABLE IF NOT EXISTS configuraciones_sistema (
+            clave VARCHAR(100) NOT NULL,
+            valor DECIMAL(5,2) NOT NULL,
+            actualizado_por_usuario_id INT NULL,
+            actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (clave)
+        )`
+    );
+
+    await db.query(
+        `INSERT IGNORE INTO configuraciones_sistema
+            (clave, valor, actualizado_por_usuario_id)
+         VALUES ('porcentaje_minimo_reactivacion', 50.00, NULL)`
+    );
+}
+
+function normalizarPorcentajeMinimoReactivacion(valor) {
+    const porcentaje = Number(String(valor ?? '').trim().replace(',', '.'));
+    if (!Number.isFinite(porcentaje) || porcentaje < 1 || porcentaje > 100) return null;
+    return Number(porcentaje.toFixed(2));
+}
+
+async function obtenerPorcentajeMinimoReactivacion(ejecutor = db) {
+    const [configuraciones] = await ejecutor.query(
+        `SELECT valor
+         FROM configuraciones_sistema
+         WHERE clave = 'porcentaje_minimo_reactivacion'
+         LIMIT 1`
+    );
+
+    return normalizarPorcentajeMinimoReactivacion(configuraciones[0]?.valor) || 50;
+}
+
 async function asegurarTablaClientesBitacoraCambios() {
     await db.query(
         `CREATE TABLE IF NOT EXISTS clientes_bitacora_cambios (
@@ -3491,13 +3526,15 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
         const historialPaquetes = await consultarHistorialPaquetes(connection, clienteId);
         const estadoCuenta = calcularEstadoCuentaServidor(clienteData, pagosExistentes, bitacora, historialPaquetes);
         const cambiosFechaPago = obtenerCambiosFechaPago(bitacora);
-        const minimoReactivacion = parseFloat(estadoCuenta.adeudo_actual) || 0;
+        const adeudoActual = parseFloat(estadoCuenta.adeudo_actual) || 0;
+        const porcentajeMinimoReactivacion = await obtenerPorcentajeMinimoReactivacion(connection);
+        const montoMinimoReactivacion = Number((adeudoActual * (porcentajeMinimoReactivacion / 100)).toFixed(2));
 
-        if (montoTotalRecibido < minimoReactivacion) {
+        if (montoTotalRecibido < montoMinimoReactivacion) {
             await connection.rollback();
             return res.status(400).json({
                 success: false,
-                error: `Para reactivar debe cubrir ${minimoReactivacion.toFixed(2)} de adeudo.`
+                error: `Para reactivar debe cubrir al menos el ${porcentajeMinimoReactivacion}% del adeudo: ${montoMinimoReactivacion.toFixed(2)}.`
             });
         }
 
@@ -3591,11 +3628,23 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             );
         }
 
+        const saldoPendiente = Number(Math.max(adeudoActual - Math.min(montoTotalRecibido, adeudoActual), 0).toFixed(2));
+        const columnaObservaciones = await obtenerColumnaObservacionesBitacora(connection);
+        const campoObservaciones = columnaObservaciones
+            ? `, ${escaparIdentificadorMysql(columnaObservaciones)} = TRIM(CONCAT_WS(' | ', NULLIF(TRIM(${escaparIdentificadorMysql(columnaObservaciones)}), ''), ?))`
+            : '';
+        const observacionReactivacion = saldoPendiente > 0
+            ? `Reactivado con abono: $${montoTotalRecibido.toFixed(2)} de $${adeudoActual.toFixed(2)}. Mínimo configurado: ${porcentajeMinimoReactivacion}%. Saldo pendiente: $${saldoPendiente.toFixed(2)}.`
+            : `Reactivado con pago completo: $${montoTotalRecibido.toFixed(2)}. Adeudo previo: $${adeudoActual.toFixed(2)}.`;
+        const parametrosReactivacion = [0, 0];
+        if (columnaObservaciones) parametrosReactivacion.push(observacionReactivacion);
+        parametrosReactivacion.push(activos[0].id);
+
         await connection.query(
             `UPDATE bitacora_servicio
-             SET fecha_fin = NOW(), dias_compensados = ?, monto_ajuste = ?, estado = 'Finalizado'
+             SET fecha_fin = NOW(), dias_compensados = ?, monto_ajuste = ?, estado = 'Finalizado'${campoObservaciones}
              WHERE id = ?`,
-            [0, 0, activos[0].id]
+            parametrosReactivacion
         );
 
         await connection.query(
@@ -3659,6 +3708,10 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             codigo_cliente: clienteData.codigo_cliente,
             cliente: clienteData.nombre_completo,
             monto_recibido: Number(montoTotalRecibido || 0).toFixed(2),
+            adeudo_anterior: Number(adeudoActual || 0).toFixed(2),
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
+            monto_minimo_reactivacion: Number(montoMinimoReactivacion || 0).toFixed(2),
+            saldo_pendiente: Number(saldoPendiente || 0).toFixed(2),
             total_aplicado: Number(totalAplicado || 0).toFixed(2),
             saldo_sobrante: Number(saldoRestante || 0).toFixed(2),
             registros: registros.length,
@@ -3668,8 +3721,14 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
 
         res.json({
             success: true,
-            message: 'Servicio reactivado y pago registrado correctamente.',
+            message: saldoPendiente > 0
+                ? `Servicio reactivado con abono. Saldo pendiente: $${saldoPendiente.toFixed(2)}.`
+                : 'Servicio reactivado y pago registrado correctamente.',
             detalle: registros,
+            adeudo_anterior: adeudoActual,
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
+            monto_minimo_reactivacion: montoMinimoReactivacion,
+            saldo_pendiente: saldoPendiente,
             dias_compensados: 0
         });
     } catch (error) {
@@ -4851,6 +4910,58 @@ app.get('/api/admin/localidades', async (req, res) => {
     }
 });
 
+app.get('/api/configuracion/reactivacion', async (req, res) => {
+    try {
+        const porcentajeMinimoReactivacion = await obtenerPorcentajeMinimoReactivacion(db);
+        res.json({ success: true, porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion });
+    } catch (error) {
+        console.error('Error al consultar configuracion de reactivacion:', error);
+        res.status(500).json({ success: false, error: 'Error al cargar la configuracion de reactivacion.' });
+    }
+});
+
+app.get('/api/admin/configuracion/reactivacion', async (req, res) => {
+    try {
+        if (!await validarAdministradorGeneralRequest(req, res)) return;
+
+        const porcentajeMinimoReactivacion = await obtenerPorcentajeMinimoReactivacion(db);
+        res.json({ success: true, porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion });
+    } catch (error) {
+        console.error('Error al consultar configuracion administrativa de reactivacion:', error);
+        res.status(500).json({ success: false, error: 'Error al cargar la configuracion de reactivacion.' });
+    }
+});
+
+app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
+    try {
+        if (!await validarAdministradorGeneralRequest(req, res)) return;
+
+        const porcentajeMinimoReactivacion = normalizarPorcentajeMinimoReactivacion(req.body.porcentaje_minimo_reactivacion);
+        if (porcentajeMinimoReactivacion === null) {
+            return res.status(400).json({
+                success: false,
+                error: 'El porcentaje mínimo de reactivacion debe estar entre 1% y 100%.'
+            });
+        }
+
+        await db.query(
+            `UPDATE configuraciones_sistema
+             SET valor = ?, actualizado_por_usuario_id = ?
+             WHERE clave = 'porcentaje_minimo_reactivacion'`,
+            [porcentajeMinimoReactivacion, obtenerUsuarioActualIdRequest(req)]
+        );
+
+        res.json({
+            success: true,
+            message: 'Porcentaje mínimo de reactivacion actualizado.',
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion
+        });
+    } catch (error) {
+        console.error('Error actualizando configuracion de reactivacion:', error);
+        res.status(500).json({ success: false, error: 'Error al guardar la configuracion de reactivacion.' });
+    }
+});
+
 app.post('/api/admin/localidades', async (req, res) => {
     try {
         if (!await validarAdministradorGeneralRequest(req, res)) return;
@@ -5356,6 +5467,7 @@ async function iniciarServidor() {
     try {
         await asegurarColumnaActivoUsuarios();
         await asegurarColumnaActivoLocalidades();
+        await asegurarConfiguracionReactivacion();
         await asegurarTablaClientesBitacoraCambios();
         app.listen(PORT, () => {
             console.log(`Servidor corriendo en http://localhost:${PORT}`);

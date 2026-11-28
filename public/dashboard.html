@@ -91,6 +91,7 @@
                             <button type="button" class="admin-tab" data-admin-tool="paquetes" onclick="cambiarHerramientaAdmin('paquetes')" role="tab" aria-selected="false">Administrar paquetes</button>
                             <button type="button" class="admin-tab" data-admin-tool="usuarios" onclick="cambiarHerramientaAdmin('usuarios')" role="tab" aria-selected="false">Usuarios</button>
                             <button type="button" class="admin-tab" data-admin-tool="localidades" onclick="cambiarHerramientaAdmin('localidades')" role="tab" aria-selected="false">Localidades</button>
+                            <button type="button" class="admin-tab" data-admin-tool="configuraciones" onclick="cambiarHerramientaAdmin('configuraciones')" role="tab" aria-selected="false">Configuraciones</button>
                         </div>
                     </div>
 
@@ -392,6 +393,24 @@
                                 </div>
                             </div>
                         </section>
+
+                        <section id="admin-tool-configuraciones" class="admin-tool-panel hidden" role="tabpanel">
+                            <div class="admin-tool-title">
+                                <h4>Configuraciones</h4>
+                                <p>Define las reglas generales del sistema.</p>
+                            </div>
+                            <form class="paquete-admin-form configuracion-reactivacion-form" onsubmit="guardarConfiguracionReactivacion(event)">
+                                <label for="config-porcentaje-minimo-reactivacion">
+                                    <span>Porcentaje mínimo de reactivación</span>
+                                    <div class="configuracion-reactivacion-input">
+                                        <input type="number" id="config-porcentaje-minimo-reactivacion" min="1" max="100" step="0.01" inputmode="decimal" required>
+                                        <strong>%</strong>
+                                    </div>
+                                </label>
+                                <button type="submit" class="button">Guardar cambios</button>
+                                <p class="configuracion-reactivacion-ayuda">Este porcentaje define el mínimo del adeudo que el cliente debe pagar para reactivar un servicio suspendido. El saldo restante seguirá registrado.</p>
+                            </form>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -593,6 +612,7 @@
             </div>
 
             <div id="resumen-pago-detalle" class="resumen-pago-detalle"></div>
+            <div id="resumen-reactivacion-pendiente" class="resumen-reactivacion-pendiente hidden"></div>
 
             <div class="acciones-pago-exitoso">
                 <div class="acciones-contacto" >   
@@ -1339,6 +1359,7 @@
         let perfilUsuario ="";
         let detallePago;
         let ultimoDetallePago = null;
+        let ultimoContextoPagoExitoso = null;
         let clienteSeleccionado = null;
         let estadoCuentaResultadoActual = null;
         let suspensionResultadoActual = null;
@@ -1350,6 +1371,7 @@
         let clienteDetalleModoEdicion = false;
         let filtroLocalidadTodasSeleccionadoAntes = false;
         const rangosAdeudoAdmin = ['adeudo-rojo', 'adeudo-naranja', 'adeudo-amarillo', 'adeudo-verde'];
+        let porcentajeMinimoReactivacion = 50;
         let rangosAdeudoActivosAdmin = new Set(rangosAdeudoAdmin);
         const filtrosRapidosAdmin = { estadoCuenta: null, renta: false, paquete: null, mostrarGarantizados: false };
 
@@ -1688,7 +1710,86 @@
             if (herramienta === 'paquetes') cargarPaquetesAdmin();
             if (herramienta === 'usuarios') cargarUsuarioLocalidadAdmin();
             if (herramienta === 'localidades') cargarLocalidadesAdmin();
+            if (herramienta === 'configuraciones') cargarConfiguracionReactivacionAdmin();
             if (herramienta === 'supervision-cobradores') cargarSupervisionCobradores();
+        }
+
+        function calcularMontoMinimoReactivacion(adeudo) {
+            const montoAdeudo = parseFloat(adeudo) || 0;
+            return Number((montoAdeudo * (porcentajeMinimoReactivacion / 100)).toFixed(2));
+        }
+
+        function formatearPorcentajeReactivacion(porcentaje) {
+            return Number(porcentaje || 0).toLocaleString('es-MX', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2
+            });
+        }
+
+        async function cargarPorcentajeMinimoReactivacion() {
+            try {
+                const response = await fetch(`${urlBase}/api/configuracion/reactivacion`);
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo cargar la configuración de reactivación.');
+
+                porcentajeMinimoReactivacion = parseFloat(data.porcentaje_minimo_reactivacion) || 50;
+                return porcentajeMinimoReactivacion;
+            } catch (error) {
+                console.error('Error cargando porcentaje mínimo de reactivación:', error);
+                return porcentajeMinimoReactivacion;
+            }
+        }
+
+        async function cargarConfiguracionReactivacionAdmin() {
+            const usuarioActual = obtenerUsuarioActualAdmin();
+            const input = document.getElementById('config-porcentaje-minimo-reactivacion');
+            if (!input) return;
+
+            try {
+                const response = await fetch(`${urlBase}/api/admin/configuracion/reactivacion?rol_usuario=${usuarioActual.rol}&usuario_actual_id=${usuarioActual.id}`);
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo cargar la configuración.');
+
+                porcentajeMinimoReactivacion = parseFloat(data.porcentaje_minimo_reactivacion) || 50;
+                input.value = porcentajeMinimoReactivacion;
+            } catch (error) {
+                console.error('Error cargando configuración administrativa:', error);
+                alert(error.message);
+            }
+        }
+
+        async function guardarConfiguracionReactivacion(event) {
+            event.preventDefault();
+
+            const usuarioActual = obtenerUsuarioActualAdmin();
+            const input = document.getElementById('config-porcentaje-minimo-reactivacion');
+            const porcentaje = parseFloat(input?.value);
+            if (!Number.isFinite(porcentaje) || porcentaje < 1 || porcentaje > 100) {
+                alert('Captura un porcentaje entre 1% y 100%.');
+                input?.focus();
+                return;
+            }
+
+            try {
+                const response = await fetch(`${urlBase}/api/admin/configuracion/reactivacion`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        rol_usuario: usuarioActual.rol,
+                        usuario_actual_id: usuarioActual.id,
+                        porcentaje_minimo_reactivacion: porcentaje
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo guardar la configuración.');
+
+                porcentajeMinimoReactivacion = parseFloat(data.porcentaje_minimo_reactivacion) || 50;
+                input.value = porcentajeMinimoReactivacion;
+                alert(data.message || 'Configuración guardada correctamente.');
+            } catch (error) {
+                console.error('Error guardando configuración de reactivación:', error);
+                alert(error.message);
+            }
         }
 
         function obtenerTextoRolUsuarioAdmin(rolId) {
@@ -3631,6 +3732,7 @@
             inicializarFiltrosRangoAdeudo();
             inicializarBotonScrollRapido();
             inicializarMontoPagoResultado();
+            cargarPorcentajeMinimoReactivacion();
             // Primero, cargamos los clientes al iniciar la página
             cargarVistaAdminClientes();
         });
@@ -4385,14 +4487,15 @@
             if (!boton) return;
 
             const esSuspensionFaltaPago = suspensionResultadoActual?.tipo_evento === 'falta_pago';
-            const minimoReactivacion = parseFloat(estadoCuentaResultadoActual?.adeudo_actual) || 0;
+            const adeudoReactivacion = parseFloat(estadoCuentaResultadoActual?.adeudo_actual) || 0;
+            const minimoReactivacion = calcularMontoMinimoReactivacion(adeudoReactivacion);
             const minimoTexto = minimoReactivacion.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             boton.textContent = esSuspensionFaltaPago ? 'Cobrar y Reactivar' : 'Registrar pago';
 
             if (ayuda) {
                 ayuda.classList.toggle('cobro-ayuda-reactivar', esSuspensionFaltaPago);
                 ayuda.textContent = esSuspensionFaltaPago
-                    ? `Monto mínimo para reactivar: $${minimoTexto}. Puedes cobrar más si el cliente entrega un monto mayor.`
+                    ? `Adeudo: $${adeudoReactivacion.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. Mínimo para reactivar (${formatearPorcentajeReactivacion(porcentajeMinimoReactivacion)}%): $${minimoTexto}. Puedes cobrar más.`
                     : 'El sistema distribuirá este monto automáticamente empezando por el mes más antiguo pendiente.';
             }
 
@@ -4731,11 +4834,13 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
         async function cobrarReactivacionDesdeResultado() {
             if (!clienteSeleccionado) return;
 
-            const minimoReactivacion = parseFloat(estadoCuentaResultadoActual?.adeudo_actual) || 0;
+            const adeudoActual = parseFloat(estadoCuentaResultadoActual?.adeudo_actual) || 0;
+            await cargarPorcentajeMinimoReactivacion();
+            const minimoReactivacion = calcularMontoMinimoReactivacion(adeudoActual);
             const minimoTexto = minimoReactivacion.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
             const inputMonto = document.getElementById('monto-pago-input');
 
-            if (minimoReactivacion <= 0) {
+            if (adeudoActual <= 0) {
                 alert('El cliente no tiene adeudo pendiente para cobrar desde esta vista.');
                 return;
             }
@@ -4755,7 +4860,13 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
             }
 
             const montoTexto = montoRecibido.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            const confirmarCobro = confirm(`¿Confirmas cobrar $${montoTexto} y reactivar el servicio de ${clienteSeleccionado.nombre_completo}?`);
+            const saldoPendiente = Math.max(adeudoActual - Math.min(montoRecibido, adeudoActual), 0);
+            const saldoTexto = saldoPendiente.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const confirmarCobro = confirm(
+                `¿Confirmas cobrar $${montoTexto} y reactivar el servicio de ${clienteSeleccionado.nombre_completo}?\n\n` +
+                `Adeudo actual: $${adeudoActual.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\n` +
+                `Saldo pendiente después del pago: $${saldoTexto}`
+            );
             if (!confirmarCobro) {
                 return;
             }
@@ -4777,7 +4888,7 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                 }
 
                 document.getElementById('resultado-busqueda').classList.add('hidden');
-                mostrarResumenPagoExitoso(result.detalle || []);
+                mostrarResumenPagoExitoso(result.detalle || [], result);
                 cargarVistaAdminClientes();
             } catch (error) {
                 console.error('Error reactivando servicio desde resultado:', error);
@@ -4905,7 +5016,7 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                                     </button>
                         `;
 
-                mostrarResumenPagoExitoso(resultado.detalle);
+                mostrarResumenPagoExitoso(resultado.detalle, null);
                 detallePago = resultado.detalle
             } else {
                 alert("Error: " + resultado.error);
@@ -4920,8 +5031,22 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
 
 
         // 1. Esta función recibe la respuesta del servidor (el detalle de la cascada)
-        function mostrarResumenPagoExitoso(detalle) {
+        function obtenerReactivacionConSaldoPendiente(contextoPago = null) {
+            const saldoPendiente = parseFloat(contextoPago?.saldo_pendiente);
+            const adeudoAnterior = parseFloat(contextoPago?.adeudo_anterior);
+
+            if (!Number.isFinite(saldoPendiente) || saldoPendiente <= 0) return null;
+
+            return {
+                saldoPendiente,
+                adeudoAnterior: Number.isFinite(adeudoAnterior) && adeudoAnterior > 0 ? adeudoAnterior : null
+            };
+        }
+
+        function mostrarResumenPagoExitoso(detalle, contextoPago = undefined) {
+            if (contextoPago !== undefined) ultimoContextoPagoExitoso = contextoPago;
             ultimoDetallePago = detalle;
+            detallePago = detalle;
 
             // 1. GENERAMOS LA FECHA Y HORA EXACTA DEL REGISTRO
             const ahora = new Date();
@@ -4969,13 +5094,30 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                     <strong>$${totalFormateado}</strong>
                 </div>
             `;
+
+            const resumenReactivacion = document.getElementById('resumen-reactivacion-pendiente');
+            const reactivacionPendiente = obtenerReactivacionConSaldoPendiente(ultimoContextoPagoExitoso);
+            if (reactivacionPendiente) {
+                const adeudoAnteriorHtml = reactivacionPendiente.adeudoAnterior !== null
+                    ? `<div><span>Adeudo antes del pago</span><strong>$${reactivacionPendiente.adeudoAnterior.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>`
+                    : '';
+                resumenReactivacion.innerHTML = `
+                    <strong>Servicio reactivado con abono</strong>
+                    ${adeudoAnteriorHtml}
+                    <div><span>Saldo pendiente</span><strong>$${reactivacionPendiente.saldoPendiente.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+                `;
+                resumenReactivacion.classList.remove('hidden');
+            } else {
+                resumenReactivacion.innerHTML = '';
+                resumenReactivacion.classList.add('hidden');
+            }
             
-            configurarWhatsappPago(detalle, total);
+            configurarWhatsappPago(detalle, total, ultimoContextoPagoExitoso);
             
             document.getElementById('modalPagoExitoso').classList.remove('hidden');
         }
 
-        function configurarWhatsappPago(detalle, total) {
+        function configurarWhatsappPago(detalle, total, contextoPago = null) {
             const btnWhatsapp = document.getElementById('btn-enviar-whatsapp-pago');
             const telefono = (clienteSeleccionado.telefono || '').replace(/\D/g, '');
 
@@ -5009,6 +5151,10 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                 })
                 .join('\n');
             const totalFormateadoWA = total.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+            const reactivacionPendiente = obtenerReactivacionConSaldoPendiente(contextoPago);
+            const textoReactivacion = reactivacionPendiente
+                ? `\n📶 *Tu servicio fue reactivado.*\n💳 *Adeudo antes del pago:* $${reactivacionPendiente.adeudoAnterior?.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) || '-'}\n⚠️ *Saldo pendiente:* $${reactivacionPendiente.saldoPendiente.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}\n`
+                : '';
             const mensajeWhatsapp =
 `Hola *${clienteSeleccionado.alias_cliente}* ${emojiSaludo}
 
@@ -5020,6 +5166,7 @@ ha sido *registrado correctamente* ${emojiCorrecto}
 
 ${emojiDinero} *Monto recibido:* $${totalFormateadoWA}
 ${emojiFecha} *Fecha de pago:* ${new Date().toLocaleDateString('es-MX')}
+${textoReactivacion}
 
 🎉 Nos estamos actualizando para atenderte mejor con nuestro nuevo sistema. Ahora tienes un número de cliente.
 
@@ -5351,6 +5498,7 @@ ${linkVelocidad}
         function cerrarResumenPago(recargar) {
             document.getElementById('modalPagoExitoso').classList.add('hidden');
             ultimoDetallePago = null;
+            ultimoContextoPagoExitoso = null;
 
             if (recargar) {
                 location.reload();
@@ -6512,7 +6660,9 @@ ${linkVelocidad}
             if (!clienteDetalleActualId) return;
 
             if (suspensionServicioActual?.tipo_evento === 'falta_pago') {
-                const minimoReactivacion = parseFloat(estadoCuentaDetalleActual?.adeudo_actual) || 0;
+                const adeudoActual = parseFloat(estadoCuentaDetalleActual?.adeudo_actual) || 0;
+                await cargarPorcentajeMinimoReactivacion();
+                const minimoReactivacion = calcularMontoMinimoReactivacion(adeudoActual);
                 const minimoTexto = minimoReactivacion.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
                 if (minimoReactivacion <= 0) {
@@ -6542,7 +6692,7 @@ ${linkVelocidad}
                 }
 
                 const montoTexto = prompt(
-                    `Monto recibido para reactivar el servicio.\n\nMínimo requerido: $${minimoTexto}`,
+                    `Monto recibido para reactivar el servicio.\n\nAdeudo: $${adeudoActual.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}\nMínimo requerido (${formatearPorcentajeReactivacion(porcentajeMinimoReactivacion)}%): $${minimoTexto}`,
                     minimoReactivacion.toFixed(2)
                 );
 
@@ -6553,6 +6703,18 @@ ${linkVelocidad}
                     alert('Captura un monto válido para reactivar.');
                     return;
                 }
+
+                if (montoRecibido < minimoReactivacion) {
+                    alert(`Para reactivar el servicio debes cobrar al menos $${minimoTexto}.`);
+                    return;
+                }
+
+                const saldoPendiente = Math.max(adeudoActual - Math.min(montoRecibido, adeudoActual), 0);
+                const confirmar = confirm(
+                    `¿Confirmas cobrar $${montoRecibido.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} y reactivar el servicio?\n\n` +
+                    `Saldo pendiente después del pago: $${saldoPendiente.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                );
+                if (!confirmar) return;
 
                 try {
                     const response = await fetch(`${urlBase}/api/clientes/${clienteDetalleActualId}/reactivar-con-pago`, {
@@ -6571,7 +6733,7 @@ ${linkVelocidad}
                     }
 
                     document.getElementById('modal-detalles-cliente').classList.add('hidden');
-                    mostrarResumenPagoExitoso(result.detalle || []);
+                    mostrarResumenPagoExitoso(result.detalle || [], result);
                     cargarVistaAdminClientes();
                 } catch (error) {
                     console.error('Error reactivando servicio con pago:', error);

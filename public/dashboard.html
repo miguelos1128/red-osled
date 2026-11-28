@@ -4740,6 +4740,8 @@
 
                 const deudaReal = parseFloat(estadoCuenta.adeudo_actual) || 0;
                 const mesesPendientes = estadoCuenta.meses_adeudados || [];
+                const suspensionActiva = estadoCuenta.servicio?.suspension_activa || null;
+                const esSuspensionPorFaltaPago = suspensionActiva?.tipo_evento === 'falta_pago';
 
                 // Emojis seguros
                 const emojiSaludo = '👋';
@@ -4749,6 +4751,41 @@
                 const emojiCorrecto = '✅';
 
                 if (deudaReal > 0) {
+
+                    if (esSuspensionPorFaltaPago) {
+                        await cargarPorcentajeMinimoReactivacion();
+
+                        const mesesConAdeudo = mesesPendientes.filter(item =>
+                            item.tipo !== 'cargo_servicio' && (parseFloat(item.pendiente) || 0) > 0
+                        ).length;
+                        const montoMinimo = calcularMontoMinimoReactivacion(deudaReal);
+                        const deudaFormateada = deudaReal.toLocaleString('es-MX', {
+                            minimumFractionDigits: 0,
+                            maximumFractionDigits: 0
+                        });
+                        const minimoFormateado = montoMinimo.toLocaleString('es-MX', {
+                            minimumFractionDigits: 0,
+                            maximumFractionDigits: 0
+                        });
+                        const hora = new Date().getHours();
+                        const saludoTiempo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
+                        const nombreCliente = infoCliente.alias_cliente || infoCliente.nombre_completo || 'cliente';
+                        const adeudoMesesTexto = mesesConAdeudo > 0
+                            ? `por ${mesesConAdeudo} ${mesesConAdeudo === 1 ? 'mes' : 'meses'}`
+                            : 'pendiente';
+                        const opcionesPago = montoMinimo < deudaReal
+                            ? `Si puedes cubrir el adeudo completo, te reconecto enseguida. Y si ahorita se te complica cubrirlo todo, con $${minimoFormateado} hoy te lo puedo dejar funcionando de nuevo.`
+                            : `Para reactivarlo hoy, es necesario cubrir el adeudo completo de $${deudaFormateada}.`;
+
+                        mensajeWhatsapp =
+`${saludoTiempo}, *${nombreCliente}* ${emojiSaludo}
+
+Oye, te escribo porque tu servicio está suspendido. Se nos juntó el adeudo ${adeudoMesesTexto}, con un total de *$${deudaFormateada}*.
+
+¿Quieres que te ayude a reactivarlo hoy mismo? ${opcionesPago}
+
+Me avisas y lo dejamos al 100, ¿va?`;
+                    } else {
 
                 mensajeWhatsapp =
 `Hola *${infoCliente.alias_cliente}* ${emojiSaludo}
@@ -4778,6 +4815,8 @@ ${emojiFecha} Tu fecha de pago es el día *${infoCliente.dia_pago}* de cada mes.
 Agradecemos mucho tu atención y esperamos contar con tu pago. ${emojiGracias}
 
 ¡Muchas gracias por tu confianza!`;
+
+                    }
 
                 } else {
 

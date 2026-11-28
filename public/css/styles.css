@@ -331,6 +331,17 @@ button {
     font-weight: 600;
 }
 
+.configuracion-reactivacion-form > .configuracion-mensaje-opcion {
+    flex-direction: row;
+    align-items: flex-start;
+    margin-top: 12px;
+}
+
+.configuracion-mensaje-opcion input {
+    width: auto;
+    margin: 3px 0 0;
+}
+
 .configuracion-reactivacion-input {
     display: flex;
     align-items: center;

@@ -458,17 +458,34 @@ async function asegurarConfiguracionReactivacion() {
     await db.query(
         `CREATE TABLE IF NOT EXISTS configuraciones_sistema (
             clave VARCHAR(100) NOT NULL,
-            valor DECIMAL(5,2) NOT NULL,
+            valor VARCHAR(1000) NOT NULL,
             actualizado_por_usuario_id INT NULL,
             actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (clave)
         )`
     );
 
+    const [columnas] = await db.query(
+        `SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'configuraciones_sistema'
+           AND COLUMN_NAME = 'valor'
+         LIMIT 1`
+    );
+    const tipoValor = String(columnas[0]?.DATA_TYPE || '').toLowerCase();
+    const longitudValor = parseInt(columnas[0]?.CHARACTER_MAXIMUM_LENGTH, 10) || 0;
+    if (!['varchar', 'text', 'mediumtext', 'longtext'].includes(tipoValor) || (tipoValor === 'varchar' && longitudValor < 1000)) {
+        await db.query('ALTER TABLE configuraciones_sistema MODIFY valor VARCHAR(1000) NOT NULL');
+    }
+
     await db.query(
         `INSERT IGNORE INTO configuraciones_sistema
             (clave, valor, actualizado_por_usuario_id)
-         VALUES ('porcentaje_minimo_reactivacion', 50.00, NULL)`
+         VALUES
+            ('porcentaje_minimo_reactivacion', '50.00', NULL),
+            ('firma_mensajes', 'RED OSLED', NULL),
+            ('mostrar_presentacion_numero_cliente', '1', NULL)`
     );
 }
 
@@ -487,6 +504,20 @@ async function obtenerPorcentajeMinimoReactivacion(ejecutor = db) {
     );
 
     return normalizarPorcentajeMinimoReactivacion(configuraciones[0]?.valor) || 50;
+}
+
+async function obtenerConfiguracionMensajes(ejecutor = db) {
+    const [filas] = await ejecutor.query(
+        `SELECT clave, valor
+         FROM configuraciones_sistema
+         WHERE clave IN ('firma_mensajes', 'mostrar_presentacion_numero_cliente')`
+    );
+    const valores = Object.fromEntries(filas.map(fila => [fila.clave, fila.valor]));
+
+    return {
+        firma_mensajes: String(valores.firma_mensajes || 'RED OSLED').trim() || 'RED OSLED',
+        mostrar_presentacion_numero_cliente: String(valores.mostrar_presentacion_numero_cliente ?? '1') === '1'
+    };
 }
 
 async function asegurarTablaClientesBitacoraCambios() {
@@ -4913,7 +4944,12 @@ app.get('/api/admin/localidades', async (req, res) => {
 app.get('/api/configuracion/reactivacion', async (req, res) => {
     try {
         const porcentajeMinimoReactivacion = await obtenerPorcentajeMinimoReactivacion(db);
-        res.json({ success: true, porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion });
+        const configuracionMensajes = await obtenerConfiguracionMensajes(db);
+        res.json({
+            success: true,
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
+            ...configuracionMensajes
+        });
     } catch (error) {
         console.error('Error al consultar configuracion de reactivacion:', error);
         res.status(500).json({ success: false, error: 'Error al cargar la configuracion de reactivacion.' });
@@ -4925,7 +4961,12 @@ app.get('/api/admin/configuracion/reactivacion', async (req, res) => {
         if (!await validarAdministradorGeneralRequest(req, res)) return;
 
         const porcentajeMinimoReactivacion = await obtenerPorcentajeMinimoReactivacion(db);
-        res.json({ success: true, porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion });
+        const configuracionMensajes = await obtenerConfiguracionMensajes(db);
+        res.json({
+            success: true,
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
+            ...configuracionMensajes
+        });
     } catch (error) {
         console.error('Error al consultar configuracion administrativa de reactivacion:', error);
         res.status(500).json({ success: false, error: 'Error al cargar la configuracion de reactivacion.' });
@@ -4944,17 +4985,45 @@ app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
             });
         }
 
+        const firmaMensajes = String(req.body.firma_mensajes ?? '').trim();
+        const mostrarPresentacion = req.body.mostrar_presentacion_numero_cliente;
+        const mostrarPresentacionValido = [true, false, 0, 1, '0', '1'].includes(mostrarPresentacion);
+        if (!firmaMensajes || firmaMensajes.length > 150) {
+            return res.status(400).json({
+                success: false,
+                error: 'La firma de los mensajes es obligatoria y no puede exceder 150 caracteres.'
+            });
+        }
+        if (!mostrarPresentacionValido) {
+            return res.status(400).json({
+                success: false,
+                error: 'Indica si se debe mostrar la presentación del número de cliente.'
+            });
+        }
+        const mostrarPresentacionActivado = mostrarPresentacion === true || mostrarPresentacion === 1 || mostrarPresentacion === '1';
+
+        const usuarioAdminId = obtenerUsuarioActualIdRequest(req);
+        const configuracionesAGuardar = [
+            ['porcentaje_minimo_reactivacion', String(porcentajeMinimoReactivacion)],
+            ['firma_mensajes', firmaMensajes],
+            ['mostrar_presentacion_numero_cliente', mostrarPresentacionActivado ? '1' : '0']
+        ];
         await db.query(
-            `UPDATE configuraciones_sistema
-             SET valor = ?, actualizado_por_usuario_id = ?
-             WHERE clave = 'porcentaje_minimo_reactivacion'`,
-            [porcentajeMinimoReactivacion, obtenerUsuarioActualIdRequest(req)]
+            `INSERT INTO configuraciones_sistema (clave, valor, actualizado_por_usuario_id)
+             VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                valor = VALUES(valor),
+                actualizado_por_usuario_id = VALUES(actualizado_por_usuario_id)`,
+            configuracionesAGuardar.flatMap(([clave, valor]) => [clave, valor, usuarioAdminId])
         );
+
+        const configuracionMensajes = await obtenerConfiguracionMensajes(db);
 
         res.json({
             success: true,
-            message: 'Porcentaje mínimo de reactivacion actualizado.',
-            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion
+            message: 'Configuraciones guardadas correctamente.',
+            porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
+            ...configuracionMensajes
         });
     } catch (error) {
         console.error('Error actualizando configuracion de reactivacion:', error);

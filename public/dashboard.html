@@ -399,14 +399,8 @@
                                 <h4>Configuraciones</h4>
                                 <p>Define las reglas generales del sistema.</p>
                             </div>
-                            <form class="paquete-admin-form configuracion-reactivacion-form" onsubmit="guardarConfiguracionReactivacion(event)">
-                                <label for="config-porcentaje-minimo-reactivacion">
-                                    <span>Porcentaje mínimo de reactivación</span>
-                                    <div class="configuracion-reactivacion-input">
-                                        <input type="number" id="config-porcentaje-minimo-reactivacion" min="1" max="100" step="0.01" inputmode="decimal" required>
-                                        <strong>%</strong>
-                                    </div>
-                                </label>
+                            <form class="paquete-admin-form configuracion-reactivacion-form" onsubmit="guardarConfiguracionMensajes(event)">
+                                <h5>Mensajes</h5>
                                 <label for="config-firma-mensajes">
                                     <span>Firma de los mensajes</span>
                                     <input type="text" id="config-firma-mensajes" maxlength="150" required placeholder="Nombre de tu proveedor">
@@ -416,7 +410,18 @@
                                     <span>Mostrar el texto de presentación del número de cliente en mensajes de pago</span>
                                 </label>
                                 <p class="configuracion-reactivacion-ayuda">Al desactivar esta opción, el mensaje seguirá mostrando el número de cliente; solo se quitará la explicación sobre el nuevo sistema.</p>
-                                <button type="submit" class="button">Guardar cambios</button>
+                                <div class="configuracion-acciones"><button type="submit" class="button">Guardar</button></div>
+                            </form>
+                            <form class="paquete-admin-form configuracion-reactivacion-form" onsubmit="guardarPorcentajeReactivacion(event)">
+                                <h5>Reactivación</h5>
+                                <label for="config-porcentaje-minimo-reactivacion">
+                                    <span>Porcentaje mínimo de reactivación</span>
+                                    <div class="configuracion-reactivacion-input">
+                                        <input type="number" id="config-porcentaje-minimo-reactivacion" min="1" max="100" step="0.01" inputmode="decimal" required>
+                                        <strong>%</strong>
+                                    </div>
+                                </label>
+                                <div class="configuracion-acciones"><button type="submit" class="button">Guardar</button></div>
                                 <p class="configuracion-reactivacion-ayuda">Este porcentaje define el mínimo del adeudo que el cliente debe pagar para reactivar un servicio suspendido. El saldo restante seguirá registrado.</p>
                             </form>
                         </section>
@@ -1777,19 +1782,12 @@
             }
         }
 
-        async function guardarConfiguracionReactivacion(event) {
+        async function guardarConfiguracionMensajes(event) {
             event.preventDefault();
 
             const usuarioActual = obtenerUsuarioActualAdmin();
-            const input = document.getElementById('config-porcentaje-minimo-reactivacion');
             const inputFirma = document.getElementById('config-firma-mensajes');
             const checkboxPresentacion = document.getElementById('config-mostrar-presentacion-numero-cliente');
-            const porcentaje = parseFloat(input?.value);
-            if (!Number.isFinite(porcentaje) || porcentaje < 1 || porcentaje > 100) {
-                alert('Captura un porcentaje entre 1% y 100%.');
-                input?.focus();
-                return;
-            }
             const firma = String(inputFirma?.value || '').trim();
             if (!firma || firma.length > 150) {
                 alert('Captura una firma de hasta 150 caracteres.');
@@ -1804,7 +1802,6 @@
                     body: JSON.stringify({
                         rol_usuario: usuarioActual.rol,
                         usuario_actual_id: usuarioActual.id,
-                        porcentaje_minimo_reactivacion: porcentaje,
                         firma_mensajes: firma,
                         mostrar_presentacion_numero_cliente: Boolean(checkboxPresentacion?.checked)
                     })
@@ -1812,15 +1809,38 @@
                 const data = await response.json();
                 if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo guardar la configuración.');
 
-                porcentajeMinimoReactivacion = parseFloat(data.porcentaje_minimo_reactivacion) || 50;
                 firmaMensajes = String(data.firma_mensajes || 'RED OSLED').trim() || 'RED OSLED';
                 mostrarPresentacionNumeroCliente = data.mostrar_presentacion_numero_cliente !== false;
-                input.value = porcentajeMinimoReactivacion;
                 inputFirma.value = firmaMensajes;
                 checkboxPresentacion.checked = mostrarPresentacionNumeroCliente;
                 alert(data.message || 'Configuración guardada correctamente.');
             } catch (error) {
                 console.error('Error guardando configuración de reactivación:', error);
+                alert(error.message);
+            }
+        }
+
+        async function guardarPorcentajeReactivacion(event) {
+            event.preventDefault();
+            const usuarioActual = obtenerUsuarioActualAdmin();
+            const input = document.getElementById('config-porcentaje-minimo-reactivacion');
+            const porcentaje = parseFloat(input?.value);
+            if (!Number.isFinite(porcentaje) || porcentaje < 1 || porcentaje > 100) {
+                alert('Captura un porcentaje entre 1% y 100%.');
+                input?.focus();
+                return;
+            }
+            try {
+                const response = await fetch(`${urlBase}/api/admin/configuracion/reactivacion`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ rol_usuario: usuarioActual.rol, usuario_actual_id: usuarioActual.id, porcentaje_minimo_reactivacion: porcentaje })
+                });
+                const data = await response.json();
+                if (!response.ok || !data.success) throw new Error(data.error || 'No se pudo guardar el porcentaje.');
+                porcentajeMinimoReactivacion = parseFloat(data.porcentaje_minimo_reactivacion) || 50;
+                input.value = porcentajeMinimoReactivacion;
+                alert('Porcentaje de reactivación guardado.');
+            } catch (error) {
                 alert(error.message);
             }
         }

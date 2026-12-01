@@ -4977,7 +4977,12 @@ app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
     try {
         if (!await validarAdministradorGeneralRequest(req, res)) return;
 
-        const porcentajeMinimoReactivacion = normalizarPorcentajeMinimoReactivacion(req.body.porcentaje_minimo_reactivacion);
+        const porcentajeCapturado = req.body.porcentaje_minimo_reactivacion !== undefined;
+        const firmaCapturada = req.body.firma_mensajes !== undefined;
+        const presentacionCapturada = req.body.mostrar_presentacion_numero_cliente !== undefined;
+        const porcentajeMinimoReactivacion = porcentajeCapturado
+            ? normalizarPorcentajeMinimoReactivacion(req.body.porcentaje_minimo_reactivacion)
+            : await obtenerPorcentajeMinimoReactivacion(db);
         if (porcentajeMinimoReactivacion === null) {
             return res.status(400).json({
                 success: false,
@@ -4985,10 +4990,12 @@ app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
             });
         }
 
-        const firmaMensajes = String(req.body.firma_mensajes ?? '').trim();
+        const firmaMensajes = firmaCapturada
+            ? String(req.body.firma_mensajes ?? '').trim()
+            : (await obtenerConfiguracionMensajes(db)).firma_mensajes;
         const mostrarPresentacion = req.body.mostrar_presentacion_numero_cliente;
-        const mostrarPresentacionValido = [true, false, 0, 1, '0', '1'].includes(mostrarPresentacion);
-        if (!firmaMensajes || firmaMensajes.length > 150) {
+        const mostrarPresentacionValido = !presentacionCapturada || [true, false, 0, 1, '0', '1'].includes(mostrarPresentacion);
+        if (firmaCapturada && (!firmaMensajes || firmaMensajes.length > 150)) {
             return res.status(400).json({
                 success: false,
                 error: 'La firma de los mensajes es obligatoria y no puede exceder 150 caracteres.'
@@ -5004,9 +5011,9 @@ app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
 
         const usuarioAdminId = obtenerUsuarioActualIdRequest(req);
         const configuracionesAGuardar = [
-            ['porcentaje_minimo_reactivacion', String(porcentajeMinimoReactivacion)],
-            ['firma_mensajes', firmaMensajes],
-            ['mostrar_presentacion_numero_cliente', mostrarPresentacionActivado ? '1' : '0']
+            ...(porcentajeCapturado ? [['porcentaje_minimo_reactivacion', String(porcentajeMinimoReactivacion)]] : []),
+            ...(firmaCapturada ? [['firma_mensajes', firmaMensajes]] : []),
+            ...(presentacionCapturada ? [['mostrar_presentacion_numero_cliente', mostrarPresentacionActivado ? '1' : '0']] : [])
         ];
         await db.query(
             `INSERT INTO configuraciones_sistema (clave, valor, actualizado_por_usuario_id)

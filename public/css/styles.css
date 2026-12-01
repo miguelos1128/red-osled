@@ -355,7 +355,6 @@ button {
 }
 
 .configuracion-reactivacion-form > .configuracion-mensaje-opcion {
-    
     flex-direction: row;
     align-items: flex-start;
     margin: 0;

@@ -5015,14 +5015,17 @@ app.put('/api/admin/configuracion/reactivacion', async (req, res) => {
             ...(firmaCapturada ? [['firma_mensajes', firmaMensajes]] : []),
             ...(presentacionCapturada ? [['mostrar_presentacion_numero_cliente', mostrarPresentacionActivado ? '1' : '0']] : [])
         ];
-        await db.query(
-            `INSERT INTO configuraciones_sistema (clave, valor, actualizado_por_usuario_id)
-             VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)
-             ON DUPLICATE KEY UPDATE
-                valor = VALUES(valor),
-                actualizado_por_usuario_id = VALUES(actualizado_por_usuario_id)`,
-            configuracionesAGuardar.flatMap(([clave, valor]) => [clave, valor, usuarioAdminId])
-        );
+        if (configuracionesAGuardar.length > 0) {
+            const filasSQL = configuracionesAGuardar.map(() => '(?, ?, ?)').join(', ');
+            await db.query(
+                `INSERT INTO configuraciones_sistema (clave, valor, actualizado_por_usuario_id)
+                 VALUES ${filasSQL}
+                 ON DUPLICATE KEY UPDATE
+                    valor = VALUES(valor),
+                    actualizado_por_usuario_id = VALUES(actualizado_por_usuario_id)`,
+                configuracionesAGuardar.flatMap(([clave, valor]) => [clave, valor, usuarioAdminId])
+            );
+        }
 
         const configuracionMensajes = await obtenerConfiguracionMensajes(db);
 

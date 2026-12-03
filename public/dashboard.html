@@ -1374,6 +1374,7 @@
         let detallePago;
         let ultimoDetallePago = null;
         let ultimoContextoPagoExitoso = null;
+        let ultimaOperacionPago = null;
         let clienteSeleccionado = null;
         let estadoCuentaResultadoActual = null;
         let suspensionResultadoActual = null;
@@ -5108,7 +5109,7 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                                     </button>
                         `;
 
-                mostrarResumenPagoExitoso(resultado.detalle, null);
+                mostrarResumenPagoExitoso(resultado.detalle, resultado);
                 detallePago = resultado.detalle
             } else {
                 alert("Error: " + resultado.error);
@@ -5136,7 +5137,10 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
         }
 
         function mostrarResumenPagoExitoso(detalle, contextoPago = undefined) {
-            if (contextoPago !== undefined) ultimoContextoPagoExitoso = contextoPago;
+            if (contextoPago !== undefined) {
+                ultimoContextoPagoExitoso = contextoPago;
+                ultimaOperacionPago = contextoPago?.operacion_pago || null;
+            }
             ultimoDetallePago = detalle;
             detallePago = detalle;
 
@@ -5147,7 +5151,8 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
             const fechaHoraRegistro = `${fechaFormateada} a las ${horaFormateada}`;
 
             // 2. CALCULAMOS TOTALES Y ARMAMOS LAS FILAS
-            const total = detalle.reduce((acc, item) => acc + parseFloat(item.monto), 0);
+            const total = Number(ultimaOperacionPago?.monto_recibido)
+                || detalle.reduce((acc, item) => acc + (parseFloat(item.monto) || 0), 0);
             const detalleHtml = detalle.map(item => {
                 const tipoLabel = item.es_cargo ? 'Cargo' : item.tipo === 'abono' ? 'Abono' : 'Mensualidad';
                 const montoFormateado = parseFloat(item.monto).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5180,6 +5185,7 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                 <div class="resumen-pago-fecha">
                     📅 Registrado el: <strong>${fechaHoraRegistro}</strong>
                 </div>
+                ${ultimaOperacionPago?.folio ? `<div class="resumen-pago-fecha">🧾 Folio de operación: <strong>${escaparHtml(ultimaOperacionPago.folio)}</strong></div>` : ''}
                 ${detalleHtml}
                 <div class="resumen-pago-total">
                     <span>Total recibido</span>
@@ -5259,7 +5265,7 @@ ${pagosTexto}
 
 ha sido *registrado correctamente* ${emojiCorrecto}
 
-${emojiDinero} *Monto recibido:* $${totalFormateadoWA}
+${contextoPago?.operacion_pago?.folio ? `🧾 *Folio de operación:* ${contextoPago.operacion_pago.folio}\n` : ''}${emojiDinero} *Monto recibido:* $${totalFormateadoWA}
 ${emojiFecha} *Fecha de pago:* ${new Date().toLocaleDateString('es-MX')}
 🆔 *Número de cliente*: ${clienteSeleccionado.codigo_cliente || 'Sin código'}
 ${textoReactivacion}
@@ -5584,13 +5590,14 @@ ${linkVelocidad}
                 return;
             }
 
-            generarTicketImpresion(ultimoDetallePago);
+            generarTicketImpresion(ultimoDetallePago, ultimaOperacionPago);
         }
 
         function cerrarResumenPago(recargar) {
             document.getElementById('modalPagoExitoso').classList.add('hidden');
             ultimoDetallePago = null;
             ultimoContextoPagoExitoso = null;
+            ultimaOperacionPago = null;
 
             if (recargar) {
                 location.reload();
@@ -5625,7 +5632,7 @@ ${linkVelocidad}
         }
  */
         // 2. Función que crea el ticket visual
-        function generarTicketImpresion(detalle) {
+        function generarTicketImpresion(detalle, operacionPago = ultimaOperacionPago) {
             //console.log(detalle)
             if (!detalle || detalle.length === 0) {
                 alert("Error: No hay datos para el ticket. El pago se registró pero el desglose falló.");
@@ -5654,7 +5661,8 @@ ${linkVelocidad}
             `;
             }).join('');
 
-            const total = detalle.reduce((acc, item) => acc + parseFloat(item.monto), 0);
+            const total = Number(operacionPago?.monto_recibido)
+                || detalle.reduce((acc, item) => acc + (parseFloat(item.monto) || 0), 0);
 
             // Escribimos el HTML del ticket (Estilo Recibo Térmico)
             ventana.document.write(`
@@ -5679,7 +5687,7 @@ ${linkVelocidad}
                     <div class="divider"></div>
                     
                     <p><strong>Cliente:</strong> ${clienteSeleccionado.alias_cliente}<br>
-                    <strong>No. cliente:</strong> ${clienteSeleccionado.codigo_cliente || 'Sin codigo'}</p>
+                    <strong>No. cliente:</strong> ${clienteSeleccionado.codigo_cliente || 'Sin codigo'}${operacionPago?.folio ? `<br><strong>Folio:</strong> ${operacionPago.folio}` : ''}</p>
                     
                     <div class="divider"></div>
                     
@@ -7405,6 +7413,7 @@ ${linkVelocidad}
                 }
 
                 // LÓGICA DE DETALLES
+                const operacionesConBotonCancelar = new Set();
                 data.detalles.forEach(pago => { 
                     const fechaString = new Date(pago.fecha_pago).toLocaleString('es-MX', {
                         year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false
@@ -7434,16 +7443,26 @@ ${linkVelocidad}
                     const itemPago = document.createElement('div');
                     itemPago.className = 'reporte-item-pago';
                     const mesVisible = formatearMesPagadoVisible(pago.mes_pagado);
+                    const operacionId = parseInt(pago.operacion_pago_id, 10) || null;
+                    const mostrarBotonOperacion = !operacionId || !operacionesConBotonCancelar.has(operacionId);
+                    if (operacionId) operacionesConBotonCancelar.add(operacionId);
+                    const folioOperacion = String(pago.operacion_folio || '').replace(/'/g, '');
+                    const accionCancelar = operacionId
+                        ? `cancelarOperacionPago(${operacionId}, '${folioOperacion}')`
+                        : `cancelarPago(${pago.id})`;
+                    const tituloCancelar = operacionId
+                        ? `Cancelar toda la operación ${escaparHtml(folioOperacion)}`
+                        : 'Cancelar Pago';
 
-                    const htmlBoton = mostrarBoton 
-                        ? `<button class="btn-eliminar-pago" title="Cancelar Pago" onclick="cancelarPago(${pago.id})">
+                    const htmlBoton = mostrarBoton && mostrarBotonOperacion
+                        ? `<button class="btn-eliminar-pago" title="${tituloCancelar}" onclick="${accionCancelar}">
                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3V2h11v1h-11Z"/></svg>
                         </button>` : '';
                     
                     itemPago.innerHTML = `
                         <div class="col-fecha"><span class="label-movil">Fecha: </span>${fechaString}</div>
                         <div class="col-cliente"><span class="label-movil">Cliente: </span>${pago.cliente} / ${pago.ip}</div>
-                        <div class="col-mes"><span class="label-movil">Mes Pagado: </span>${escaparHtml(mesVisible)}</div>
+                        <div class="col-mes"><span class="label-movil">Mes Pagado: </span>${escaparHtml(mesVisible)}${pago.operacion_folio ? `<br><small>Folio: ${escaparHtml(pago.operacion_folio)}</small>` : ''}</div>
                         <div class="monto-estado">
                             <div class="col-monto">$${parseFloat(pago.monto).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
                             <div class="col-estado ${claseEstado} estado-borrar">${nombreEstado}</div>
@@ -7844,6 +7863,55 @@ ${linkVelocidad}
             }
         }
 
+        async function ofrecerNotificacionCancelacionPago(resultado) {
+            if (!resultado?.folio) return;
+
+            const telefono = String(resultado.telefono || '').replace(/\D/g, '');
+            if (!telefono) {
+                alert('La operación se canceló, pero el cliente no tiene un teléfono registrado para WhatsApp.');
+                return;
+            }
+
+            const confirmarNotificacion = confirm(
+                `¿Deseas abrir WhatsApp para notificar al cliente que el folio ${resultado.folio} fue cancelado?`
+            );
+            if (!confirmarNotificacion) return;
+
+            const telefonoWhatsapp = telefono.length === 10 ? `52${telefono}` : telefono;
+            const mensaje = `Te informamos que el folio ${resultado.folio} fue cancelado.`;
+            const enlace = `https://api.whatsapp.com/send/?phone=${telefonoWhatsapp}&text=${encodeURIComponent(mensaje)}&type=phone_number&app_absent=0`;
+            window.open(enlace, '_blank');
+        }
+
+        async function cancelarOperacionPago(idOperacion, folio) {
+            const confirmar = confirm(
+                `¿Cancelar la operación ${folio} completa? Se cancelarán todos los conceptos mensuales asociados. ` +
+                'Solo se puede cancelar antes de incluir cualquiera de sus pagos en un corte de caja.'
+            );
+            if (!confirmar) return;
+
+            try {
+                const response = await fetch(`/api/cancelar-operacion-pago/${idOperacion}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuarioId: idCobrador })
+                });
+                const result = await response.json();
+                if (!response.ok || !result.success) {
+                    alert('Error al cancelar: ' + (result.message || 'No se pudo cancelar la operación.'));
+                    return;
+                }
+
+                alert(result.message);
+                await ofrecerNotificacionCancelacionPago(result);
+                await cargarVistaAdminClientes();
+                await cargarWidgetCorte();
+            } catch (error) {
+                console.error('Error al cancelar la operación de pago:', error);
+                alert('No se pudo conectar con el servidor.');
+            }
+        }
+
         async function cancelarPago(idPago) {
         // Confirmación antes de borrar
         const confirmar = confirm("¿Estás seguro de que deseas cancelar este pago?");
@@ -7851,16 +7919,19 @@ ${linkVelocidad}
         if (confirmar) {
             try {
                 const response = await fetch(`/api/cancelar-pago/${idPago}`, {
-                    method: 'POST', // O 'PUT' según tu API
-                    headers: { 'Content-Type': 'application/json' }
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuarioId: idCobrador })
                 });
 
                 const result = await response.json();
 
                 if (result.success) {
-                    alert("Pago cancelado correctamente.");
+                    alert(result.message || "Pago cancelado correctamente.");
+                    await ofrecerNotificacionCancelacionPago(result);
                     // Recargamos el widget para ver los cambios y el nuevo total
-                    cargarWidgetCorte(); 
+                    await cargarVistaAdminClientes();
+                    await cargarWidgetCorte();
                 } else {
                     alert("Error al cancelar: " + result.message);
                 }

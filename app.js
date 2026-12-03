@@ -1685,23 +1685,62 @@ app.get('/api/clientes/:id/historial-pagos', async (req, res) => {
     }
 });
 
+async function crearOperacionPago(connection, clienteId, usuarioId, montoRecibido, contexto = {}) {
+    const suspension = contexto.suspension || null;
+    const tipoOperacion = contexto.tipo_operacion === 'reactivacion' ? 'reactivacion' : 'pago';
+    const [resultado] = await connection.query(
+        `INSERT INTO operaciones_pago
+            (folio, cliente_id, usuario_id, monto_recibido, fecha_pago, estado,
+             tipo_operacion, bitacora_suspension_id, suspension_fecha_fin_anterior,
+             suspension_dias_compensados_anterior, suspension_monto_ajuste_anterior,
+             suspension_observaciones_anteriores)
+         VALUES (CONCAT('TMP-', UUID_SHORT()), ?, ?, ?, NOW(), 'vigente', ?, ?, ?, ?, ?, ?)`,
+        [
+            clienteId,
+            usuarioId,
+            montoRecibido,
+            tipoOperacion,
+            suspension?.id ?? null,
+            suspension?.fecha_fin ?? null,
+            suspension?.dias_compensados ?? null,
+            suspension?.monto_ajuste ?? null,
+            suspension?.observaciones ?? null
+        ]
+    );
+    const folio = `OP-${resultado.insertId}`;
+    await connection.query(
+        'UPDATE operaciones_pago SET folio = ? WHERE id = ?',
+        [folio, resultado.insertId]
+    );
+
+    return { id: resultado.insertId, folio, monto_recibido: Number(montoRecibido), tipo_operacion: tipoOperacion };
+}
+
 app.post('/api/registrar-pago', async (req, res) => {
     const { clienteId, montoRecibido, usuarioId } = req.body;
-    const connection = db;
+    const connection = await db.getConnection();
+    let transaccionActiva = false;
 
     try {
-        const [cliente] = await db.query('SELECT id, codigo_cliente, nombre_completo, costo_mensual, fecha_instalacion, dia_pago FROM clientes WHERE id = ?', [clienteId]);
-        if (!cliente.length) return res.status(404).json({ error: "Cliente no encontrado" });
-        const clienteData = cliente[0];
-        const costoMensual = parseFloat(clienteData.costo_mensual) || 0;
         const montoTotalRecibido = parseFloat(montoRecibido);
-        let saldoRestante = montoTotalRecibido;
-
-        if (!saldoRestante || saldoRestante <= 0) {
+        if (!montoTotalRecibido || montoTotalRecibido <= 0) {
             return res.status(400).json({ error: "Monto invalido" });
         }
 
-        const [pagosExistentes] = await db.query(
+        await connection.beginTransaction();
+        transaccionActiva = true;
+
+        const [cliente] = await connection.query('SELECT id, codigo_cliente, nombre_completo, costo_mensual, fecha_instalacion, dia_pago FROM clientes WHERE id = ? FOR UPDATE', [clienteId]);
+        if (!cliente.length) {
+            await connection.rollback();
+            transaccionActiva = false;
+            return res.status(404).json({ error: "Cliente no encontrado" });
+        }
+        const clienteData = cliente[0];
+        const costoMensual = parseFloat(clienteData.costo_mensual) || 0;
+        let saldoRestante = montoTotalRecibido;
+
+        const [pagosExistentes] = await connection.query(
             'SELECT mes_pagado, monto FROM pagos WHERE cliente_id = ? AND estado_corte < 3',
             [clienteId]
         );
@@ -1711,11 +1750,12 @@ app.post('/api/registrar-pago', async (req, res) => {
             historial[pago.mes_pagado] = (historial[pago.mes_pagado] || 0) + (parseFloat(pago.monto) || 0);
         });
 
-        const bitacora = await consultarBitacoraServicio(db, clienteId);
-        const historialPaquetes = await consultarHistorialPaquetes(db, clienteId);
+        const bitacora = await consultarBitacoraServicio(connection, clienteId);
+        const historialPaquetes = await consultarHistorialPaquetes(connection, clienteId);
         const estadoCuenta = calcularEstadoCuentaServidor(clienteData, pagosExistentes, bitacora, historialPaquetes);
         const cambiosFechaPago = obtenerCambiosFechaPago(bitacora);
         let ajustePendienteDisponible = parseFloat(estadoCuenta.monto_ajustes_pendientes) || 0;
+        const operacionPago = await crearOperacionPago(connection, clienteId, usuarioId, montoTotalRecibido);
         const registros = [];
         const aplicarPagoMes = async (etiquetaMes, pendienteMes, ajusteAAplicar = 0, montoEsperadoMes = costoMensual) => {
             const pagadoAntes = historial[etiquetaMes] || 0;
@@ -1724,12 +1764,12 @@ app.post('/api/registrar-pago', async (req, res) => {
 
             if (pagadoAntes + montoAAplicar + ajusteAAplicar >= montoEsperadoMes) nuevoTipo = 'completo';
 
-            const [pagoResult] = await db.query(
-                'INSERT INTO pagos (cliente_id, usuario_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?)',
-                [clienteId, usuarioId, montoAAplicar, etiquetaMes, nuevoTipo]
+            const [pagoResult] = await connection.query(
+                'INSERT INTO pagos (cliente_id, usuario_id, operacion_pago_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?, ?)',
+                [clienteId, usuarioId, operacionPago.id, montoAAplicar, etiquetaMes, nuevoTipo]
             );
 
-            const ajusteAplicado = await aplicarAjustesPendientes(db, clienteId, etiquetaMes, ajusteAAplicar, pagoResult.insertId);
+            const ajusteAplicado = await aplicarAjustesPendientes(connection, clienteId, etiquetaMes, ajusteAAplicar, pagoResult.insertId);
 
             registros.push({
                 mes: etiquetaMes,
@@ -1750,12 +1790,12 @@ app.post('/api/registrar-pago', async (req, res) => {
             const nuevoTipo = montoAAplicar >= pendienteCargo ? 'completo' : 'abono';
             const etiquetaCargo = cargo.mes || obtenerEtiquetaCargoServicio(cargo.tipo_evento);
             const clavePagoCargo = cargo.clave_pago || obtenerClavePagoCargoServicio(cargo.tipo_evento);
-            const [pagoResult] = await db.query(
-                'INSERT INTO pagos (cliente_id, usuario_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?)',
-                [clienteId, usuarioId, montoAAplicar, clavePagoCargo, nuevoTipo]
+            const [pagoResult] = await connection.query(
+                'INSERT INTO pagos (cliente_id, usuario_id, operacion_pago_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?, ?)',
+                [clienteId, usuarioId, operacionPago.id, montoAAplicar, clavePagoCargo, nuevoTipo]
             );
 
-            const cargoAplicado = await aplicarCargosPendientes(db, clienteId, clavePagoCargo, montoAAplicar, pagoResult.insertId);
+            const cargoAplicado = await aplicarCargosPendientes(connection, clienteId, clavePagoCargo, montoAAplicar, pagoResult.insertId);
 
             registros.push({
                 mes: etiquetaCargo,
@@ -1827,7 +1867,7 @@ app.post('/api/registrar-pago', async (req, res) => {
             const pendienteMes = Math.max(costoMes - pagadoEnEsteMes - ajusteAAplicar, 0);
 
             if (pendienteMes <= 0 && ajusteAAplicar > 0) {
-                const ajusteAplicado = await aplicarAjustesPendientes(db, clienteId, etiquetaMes, ajusteAAplicar);
+                const ajusteAplicado = await aplicarAjustesPendientes(connection, clienteId, etiquetaMes, ajusteAAplicar);
                 registros.push({
                     mes: etiquetaMes,
                     monto: 0,
@@ -1847,6 +1887,14 @@ app.post('/api/registrar-pago', async (req, res) => {
         }
 
         const totalAplicado = registros.reduce((total, registro) => total + (parseFloat(registro.monto) || 0), 0);
+        if (totalAplicado <= 0) {
+            await connection.rollback();
+            transaccionActiva = false;
+            return res.status(400).json({ error: 'No fue posible aplicar el monto a un concepto de pago.' });
+        }
+
+        await connection.commit();
+        transaccionActiva = false;
 
         registrarUso('PAGO_REGISTRADO', {
             usuario_id: usuarioId,
@@ -1861,9 +1909,10 @@ app.post('/api/registrar-pago', async (req, res) => {
             ip: obtenerIpCliente(req)
         });
 
-        res.json({ success: true, detalle: registros });
+        res.json({ success: true, detalle: registros, operacion_pago: operacionPago });
 
     } catch (error) {
+        if (transaccionActiva) await connection.rollback();
         registrarError('PAGO_REGISTRADO_ERROR', error, {
             usuario_id: usuarioId,
             cliente_id: clienteId,
@@ -1871,6 +1920,8 @@ app.post('/api/registrar-pago', async (req, res) => {
             ip: obtenerIpCliente(req)
         });
         res.status(500).json({ error: "Error interno procesando el cobro" });
+    } finally {
+        connection.release();
     }
 });
 
@@ -3524,7 +3575,7 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
         await connection.beginTransaction();
 
         const [clienteRows] = await connection.query(
-            'SELECT id, codigo_cliente, nombre_completo, costo_mensual, fecha_instalacion, dia_pago FROM clientes WHERE id = ?',
+            'SELECT id, codigo_cliente, nombre_completo, costo_mensual, fecha_instalacion, dia_pago FROM clientes WHERE id = ? FOR UPDATE',
             [clienteId]
         );
 
@@ -3569,6 +3620,11 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             });
         }
 
+        const operacionPago = await crearOperacionPago(connection, clienteId, usuarioId, montoTotalRecibido, {
+            tipo_operacion: 'reactivacion',
+            suspension: activos[0]
+        });
+
         const historial = {};
         pagosExistentes.forEach(pago => {
             historial[pago.mes_pagado] = (historial[pago.mes_pagado] || 0) + (parseFloat(pago.monto) || 0);
@@ -3585,8 +3641,8 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             if (pagadoAntes + montoAAplicar + ajusteAAplicar >= montoEsperadoMes) nuevoTipo = 'completo';
 
             const [pagoResult] = await connection.query(
-                'INSERT INTO pagos (cliente_id, usuario_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?)',
-                [clienteId, usuarioId, montoAAplicar, etiquetaMes, nuevoTipo]
+                'INSERT INTO pagos (cliente_id, usuario_id, operacion_pago_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?, ?)',
+                [clienteId, usuarioId, operacionPago.id, montoAAplicar, etiquetaMes, nuevoTipo]
             );
 
             const ajusteAplicado = await aplicarAjustesPendientes(connection, clienteId, etiquetaMes, ajusteAAplicar, pagoResult.insertId);
@@ -3611,8 +3667,8 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             const etiquetaCargo = cargo.mes || obtenerEtiquetaCargoServicio(cargo.tipo_evento);
             const clavePagoCargo = cargo.clave_pago || obtenerClavePagoCargoServicio(cargo.tipo_evento);
             const [pagoResult] = await connection.query(
-                'INSERT INTO pagos (cliente_id, usuario_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?)',
-                [clienteId, usuarioId, montoAAplicar, clavePagoCargo, nuevoTipo]
+                'INSERT INTO pagos (cliente_id, usuario_id, operacion_pago_id, monto, mes_pagado, tipo_pago) VALUES (?, ?, ?, ?, ?, ?)',
+                [clienteId, usuarioId, operacionPago.id, montoAAplicar, clavePagoCargo, nuevoTipo]
             );
 
             const cargoAplicado = await aplicarCargosPendientes(connection, clienteId, clavePagoCargo, montoAAplicar, pagoResult.insertId);
@@ -3756,6 +3812,7 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
                 ? `Servicio reactivado con abono. Saldo pendiente: $${saldoPendiente.toFixed(2)}.`
                 : 'Servicio reactivado y pago registrado correctamente.',
             detalle: registros,
+            operacion_pago: operacionPago,
             adeudo_anterior: adeudoActual,
             porcentaje_minimo_reactivacion: porcentajeMinimoReactivacion,
             monto_minimo_reactivacion: montoMinimoReactivacion,
@@ -3793,9 +3850,11 @@ app.get('/api/corte-caja/:usuarioId', async (req, res) => {
         const montoEntregado = ultimoCorte.length > 0 ? parseFloat(ultimoCorte[0].monto_entregado) : 0.00;
         // 2. Obtener los pagos pendientes (Mensualidades exclusivas de clientes)
         const [detalles] = await db.query(
-            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente, COALESCE(c.codigo_cliente, c.direccion_ip) as ip, p.mes_pagado, p.monto, p.estado_corte 
+            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente, COALESCE(c.codigo_cliente, c.direccion_ip) as ip,
+                    p.mes_pagado, p.monto, p.estado_corte, p.operacion_pago_id, op.folio AS operacion_folio
              FROM pagos p 
              JOIN clientes c ON p.cliente_id = c.id 
+             LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
              WHERE p.usuario_id = ? AND p.estado_corte IN (0, 3)
              ORDER BY p.id DESC`,
             [usuarioId]
@@ -5314,59 +5373,264 @@ app.put('/api/admin/paquetes/:id', async (req, res) => {
     }
 });
 
+async function cancelarOperacionPagoEnTransaccion(connection, operacionId, usuarioId = null, motivo = null) {
+    const [operaciones] = await connection.query(
+        `SELECT id, folio, estado, cliente_id, fecha_pago, tipo_operacion,
+                bitacora_suspension_id, suspension_fecha_fin_anterior,
+                suspension_dias_compensados_anterior, suspension_monto_ajuste_anterior,
+                suspension_observaciones_anteriores
+         FROM operaciones_pago WHERE id = ? FOR UPDATE`,
+        [operacionId]
+    );
+    if (operaciones.length === 0) {
+        return { success: false, status: 404, message: 'No se encontró la operación de pago.' };
+    }
+
+    const operacion = operaciones[0];
+    if (operacion.estado !== 'vigente') {
+        return { success: false, status: 409, message: `La operación ${operacion.folio} ya está cancelada.` };
+    }
+
+    const [clientes] = await connection.query(
+        'SELECT telefono, estado_servicio FROM clientes WHERE id = ? FOR UPDATE',
+        [operacion.cliente_id]
+    );
+    const [operacionesPosteriores] = await connection.query(
+        `SELECT id, folio
+         FROM operaciones_pago
+         WHERE cliente_id = ? AND estado = 'vigente' AND id > ?
+         ORDER BY id DESC
+         LIMIT 1 FOR UPDATE`,
+        [operacion.cliente_id, operacion.id]
+    );
+    if (operacionesPosteriores.length > 0) {
+        return {
+            success: false,
+            status: 409,
+            message: `No se puede cancelar ${operacion.folio}: existe un pago más reciente (${operacionesPosteriores[0].folio}). Cancela primero el folio más reciente.`
+        };
+    }
+
+    let suspensionAReabrir = null;
+    if (operacion.tipo_operacion === 'reactivacion') {
+        if (!operacion.bitacora_suspension_id || clientes[0]?.estado_servicio !== 'activo') {
+            return {
+                success: false,
+                status: 409,
+                message: `No se puede revertir la reactivación de ${operacion.folio}: la suspensión vinculada no está disponible o el servicio ya cambió de estado.`
+            };
+        }
+
+        const [suspensiones] = await connection.query(
+            `SELECT id, cliente_id, tipo_evento, estado
+             FROM bitacora_servicio
+             WHERE id = ? AND cliente_id = ?
+             FOR UPDATE`,
+            [operacion.bitacora_suspension_id, operacion.cliente_id]
+        );
+        const suspension = suspensiones[0];
+        if (!suspension || suspension.tipo_evento !== 'falta_pago' || suspension.estado !== 'Finalizado') {
+            return {
+                success: false,
+                status: 409,
+                message: `No se puede revertir la reactivación de ${operacion.folio}: el registro de suspensión ya no está en el estado esperado.`
+            };
+        }
+
+        const [eventosPosteriores] = await connection.query(
+            `SELECT id, tipo_evento
+             FROM bitacora_servicio
+             WHERE cliente_id = ? AND id <> ? AND fecha_inicio > ?
+             ORDER BY fecha_inicio DESC, id DESC
+             LIMIT 1 FOR UPDATE`,
+            [operacion.cliente_id, operacion.bitacora_suspension_id, operacion.fecha_pago]
+        );
+        if (eventosPosteriores.length > 0) {
+            return {
+                success: false,
+                status: 409,
+                message: `No se puede revertir la reactivación de ${operacion.folio}: existe un movimiento de servicio posterior.`
+            };
+        }
+
+        suspensionAReabrir = suspension;
+    }
+
+    const [pagos] = await connection.query(
+        'SELECT id, estado_corte FROM pagos WHERE operacion_pago_id = ? ORDER BY id FOR UPDATE',
+        [operacionId]
+    );
+    if (pagos.length === 0) {
+        return { success: false, status: 409, message: 'La operación no tiene mensualidades vinculadas.' };
+    }
+
+    if (pagos.some(pago => parseInt(pago.estado_corte, 10) !== 0)) {
+        return {
+            success: false,
+            status: 409,
+            message: `No se puede cancelar ${operacion.folio}: uno o más pagos ya están incluidos en un corte de caja.`
+        };
+    }
+
+    let montoAjusteLiberado = 0;
+    for (const pago of pagos) {
+        const [ajustes] = await connection.query(
+            'SELECT COALESCE(SUM(monto_aplicado), 0) AS monto_liberado FROM aplicaciones_ajustes_servicio WHERE pago_id = ?',
+            [pago.id]
+        );
+        montoAjusteLiberado += parseFloat(ajustes[0]?.monto_liberado) || 0;
+        await connection.query('DELETE FROM aplicaciones_ajustes_servicio WHERE pago_id = ?', [pago.id]);
+
+        const [resultadoPago] = await connection.query(
+            'UPDATE pagos SET estado_corte = 3 WHERE id = ? AND estado_corte = 0',
+            [pago.id]
+        );
+        if (resultadoPago.affectedRows !== 1) {
+            throw new Error(`No se pudo cancelar el pago ${pago.id} de la operación ${operacion.folio}.`);
+        }
+    }
+
+    if (suspensionAReabrir) {
+        const [resultadoSuspension] = await connection.query(
+            `UPDATE bitacora_servicio
+             SET fecha_fin = ?, dias_compensados = ?, monto_ajuste = ?,
+                 observaciones = ?, estado = 'Activo'
+             WHERE id = ? AND cliente_id = ? AND estado = 'Finalizado'`,
+            [
+                operacion.suspension_fecha_fin_anterior,
+                operacion.suspension_dias_compensados_anterior,
+                operacion.suspension_monto_ajuste_anterior,
+                operacion.suspension_observaciones_anteriores,
+                suspensionAReabrir.id,
+                operacion.cliente_id
+            ]
+        );
+        if (resultadoSuspension.affectedRows !== 1) {
+            throw new Error(`No se pudo restaurar la suspensión del folio ${operacion.folio}.`);
+        }
+        await connection.query(
+            "UPDATE clientes SET estado_servicio = 'suspendido' WHERE id = ?",
+            [operacion.cliente_id]
+        );
+    }
+
+    const idUsuarioValido = parseInt(usuarioId, 10) || null;
+    let canceladoPor = null;
+    if (idUsuarioValido) {
+        const [usuarios] = await connection.query('SELECT id FROM usuarios WHERE id = ?', [idUsuarioValido]);
+        canceladoPor = usuarios[0]?.id || null;
+    }
+    await connection.query(
+        `UPDATE operaciones_pago
+         SET estado = 'cancelada', fecha_cancelacion = NOW(),
+             cancelado_por_usuario_id = ?, motivo_cancelacion = ?
+         WHERE id = ? AND estado = 'vigente'`,
+        [canceladoPor, motivo ? String(motivo).slice(0, 255) : null, operacionId]
+    );
+
+    return {
+        success: true,
+        folio: operacion.folio,
+        telefono: clientes[0]?.telefono || '',
+        servicio_suspendido: Boolean(suspensionAReabrir),
+        pagos_cancelados: pagos.length,
+        monto_ajuste_liberado: Number(montoAjusteLiberado.toFixed(2))
+    };
+}
+
+app.post('/api/cancelar-operacion-pago/:id', async (req, res) => {
+    const connection = await db.getConnection();
+    try {
+        await connection.beginTransaction();
+        const resultado = await cancelarOperacionPagoEnTransaccion(
+            connection,
+            req.params.id,
+            req.body?.usuarioId,
+            req.body?.motivo
+        );
+        if (!resultado.success) {
+            await connection.rollback();
+            return res.status(resultado.status).json(resultado);
+        }
+
+        await connection.commit();
+        res.json({
+            ...resultado,
+            message: `La operación ${resultado.folio} y sus ${resultado.pagos_cancelados} conceptos se cancelaron correctamente.${resultado.servicio_suspendido ? ' El servicio volvió a quedar suspendido.' : ''}`
+        });
+    } catch (error) {
+        await connection.rollback();
+        console.error('Error al cancelar operación de pago:', error);
+        res.status(500).json({ success: false, message: 'Error interno al cancelar la operación de pago.' });
+    } finally {
+        connection.release();
+    }
+});
+
 app.post('/api/cancelar-pago/:id', async (req, res) => {
     const idPago = req.params.id;
     const connection = await db.getConnection();
 
     try {
         await connection.beginTransaction();
+        const [pagoRows] = await connection.query(
+            'SELECT id, operacion_pago_id FROM pagos WHERE id = ?',
+            [idPago]
+        );
+        if (pagoRows.length === 0) {
+            await connection.rollback();
+            return res.status(404).json({ success: false, message: 'No se encontró el pago especificado.' });
+        }
+
+        if (pagoRows[0].operacion_pago_id) {
+            const resultado = await cancelarOperacionPagoEnTransaccion(
+                connection,
+                pagoRows[0].operacion_pago_id,
+                req.body?.usuarioId,
+                req.body?.motivo
+            );
+            if (!resultado.success) {
+                await connection.rollback();
+                return res.status(resultado.status).json(resultado);
+            }
+
+            await connection.commit();
+            return res.json({
+                ...resultado,
+                message: `La operación ${resultado.folio} y sus ${resultado.pagos_cancelados} conceptos se cancelaron correctamente.${resultado.servicio_suspendido ? ' El servicio volvió a quedar suspendido.' : ''}`
+            });
+        }
 
         const [pagos] = await connection.query(
             'SELECT id FROM pagos WHERE id = ? AND estado_corte = 0 FOR UPDATE',
             [idPago]
         );
-
         if (pagos.length === 0) {
             await connection.rollback();
             return res.status(404).json({
                 success: false,
-                message: 'No se encontro el pago pendiente especificado.'
+                message: 'No se encontró el pago pendiente especificado.'
             });
         }
 
         const [ajustes] = await connection.query(
-            `SELECT COALESCE(SUM(monto_aplicado), 0) AS monto_liberado,
-                    COUNT(*) AS total_ajustes
-             FROM aplicaciones_ajustes_servicio
-             WHERE pago_id = ?`,
+            `SELECT COALESCE(SUM(monto_aplicado), 0) AS monto_liberado
+             FROM aplicaciones_ajustes_servicio WHERE pago_id = ?`,
             [idPago]
         );
-
         const montoLiberado = parseFloat(ajustes[0]?.monto_liberado) || 0;
-        const totalAjustes = parseInt(ajustes[0]?.total_ajustes) || 0;
-
-        if (totalAjustes > 0) {
-            await connection.query(
-                'DELETE FROM aplicaciones_ajustes_servicio WHERE pago_id = ?',
-                [idPago]
-            );
-        }
+        await connection.query('DELETE FROM aplicaciones_ajustes_servicio WHERE pago_id = ?', [idPago]);
 
         const [result] = await connection.query(
             'UPDATE pagos SET estado_corte = 3 WHERE id = ? AND estado_corte = 0',
             [idPago]
         );
-
         if (result.affectedRows === 0) {
             await connection.rollback();
-            return res.status(404).json({
-                success: false,
-                message: 'No se encontro el pago pendiente especificado.'
-            });
+            return res.status(404).json({ success: false, message: 'No se encontró el pago pendiente especificado.' });
         }
 
         await connection.commit();
-
         res.json({
             success: true,
             message: 'Pago cancelado correctamente.',

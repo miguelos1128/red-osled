@@ -2027,14 +2027,14 @@ td {
 /* Estilo de cada pago (tarjeta apilada) */
 .reporte-item-pago {
     background: #fff;
-    border: 1px solid #e0e0e0;
-    border-radius: 8px;
-    margin-bottom: 15px;
-    padding: 15px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    padding: 13px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    gap: 5px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
 }
 
 /* Estilos de las "columnas" dentro de la tarjeta m�vil */
@@ -2044,8 +2044,336 @@ td {
 
 .reporte-item-pago .monto-estado{
     display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    gap: 7px;
+    padding: 9px 11px;
+    border: 1px solid #e8edf3;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.operacion-identificacion {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
-    font-size: 20px;
+    min-height: 36px;
+    margin-bottom: 2px;
+}
+
+.folio-operacion-movil {
+    color: #334155 !important;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.estado-operacion-movil {
+    display: inline-flex;
+    align-items: center;
+    min-height: 21px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.estado-operacion-movil.estado-cancelado { background: #fef2f2; }
+.estado-operacion-movil.estado-mixto { background: #fffbeb; }
+
+.reporte-item-pago .col-fecha {
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.4;
+}
+
+.reporte-item-pago .col-cliente {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 8px;
+    color: #0f172a;
+    font-size: 14px;
+}
+
+.cliente-nombre-linea {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 5px;
+    min-width: 0;
+}
+
+.reporte-item-pago .col-cliente strong {
+    font-weight: 650;
+}
+
+.reporte-item-pago .col-cliente small {
+    flex-basis: auto;
+    margin-left: 0;
+    color: #94a3b8;
+    font-size: 11px;
+}
+
+.cliente-identificadores {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+}
+
+.reporte-item-pago .cliente-identificadores small {
+    flex-basis: auto;
+}
+
+.reporte-item-pago .col-estado {
+    display: none;
+}
+
+.reporte-item-pago .col-mes > .label-movil {
+    display: block;
+    margin: 4px 0 6px;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.lista-conceptos-operacion {
+    display: grid;
+    gap: 2px;
+}
+
+.corte-operacion-detalle {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    padding: 2px 0;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.corte-operacion-detalle strong {
+    flex: 0 0 auto;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.reporte-item-pago .col-monto {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+    color: #334155;
+    color: #475569;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.reporte-item-pago .col-monto strong {
+    color: #1e293b;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.reporte-item-pago .col-estado {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    margin: 0;
+    text-align: left;
+    font-size: 12px;
+}
+
+.reporte-item-pago .col-estado strong {
+    display: inline-flex;
+    align-items: center;
+    min-height: 23px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    text-decoration: none;
+}
+
+.reporte-item-pago .col-estado strong.estado-cancelado {
+    background: #fef2f2;
+}
+
+.reporte-item-pago .col-estado strong.estado-mixto {
+    background: #fffbeb;
+}
+
+.acciones-operacion-corte {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    width: 36px;
+    min-height: 42px;
+    margin-left: auto;
+    overflow: visible;
+}
+
+.btn-menu-acciones-corte {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0 0 5px;
+    border: 1px solid #e2e8f0;
+    border-radius: 50%;
+    background: #fff;
+    color: #475569;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, .13);
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: transform .18s ease, box-shadow .18s ease, color .18s ease;
+}
+
+.btn-menu-acciones-corte:hover,
+.btn-menu-acciones-corte:focus-visible {
+    color: #1d4ed8;
+    box-shadow: 0 5px 14px rgba(29, 78, 216, .22);
+    transform: scale(1.06);
+    outline: none;
+}
+
+.menu-acciones-flotantes {
+    position: absolute;
+    top: 50%;
+    right: 42px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate(8px, -50%);
+    transition: opacity .16s ease, transform .2s cubic-bezier(.2, .8, .2, 1), visibility .2s;
+}
+
+@media (min-width: 980px) {
+    .menu-acciones-flotantes {
+        flex-direction: column;
+        left: auto;
+        right: 42px;
+        transform: translate(8px, -50%);
+    }
+
+    .menu-acciones-flotantes .btn-accion-circular:nth-child(1) { transition-delay: 0s; }
+    .menu-acciones-flotantes .btn-accion-circular:nth-child(2) { transition-delay: .04s; }
+    .menu-acciones-flotantes .btn-accion-circular:nth-child(3) { transition-delay: .08s; }
+}
+
+.acciones-operacion-corte.is-open .menu-acciones-flotantes {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translate(0, -50%);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .acciones-operacion-corte:hover .menu-acciones-flotantes {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translate(0, -50%);
+    }
+}
+
+.btn-accion-circular {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, .8);
+    border-radius: 50%;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, .2);
+    cursor: pointer;
+    opacity: 0;
+    transform: translateX(10px) scale(.68);
+    transition: opacity .16s ease, transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .16s ease;
+}
+
+.menu-acciones-flotantes .btn-accion-circular:nth-child(1) { transition-delay: .08s; }
+.menu-acciones-flotantes .btn-accion-circular:nth-child(2) { transition-delay: .04s; }
+.menu-acciones-flotantes .btn-accion-circular:nth-child(3) { transition-delay: 0s; }
+
+.acciones-operacion-corte.is-open .btn-accion-circular,
+.acciones-operacion-corte:hover .btn-accion-circular {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+}
+
+.btn-accion-circular svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    fill: currentColor;
+}
+
+.btn-whatsapp-operacion {
+    background: #22c55e;
+}
+
+.btn-whatsapp-operacion:hover:not(:disabled) {
+    background: #16a34a;
+    box-shadow: 0 6px 15px rgba(22, 163, 74, .3);
+}
+
+.btn-ticket-operacion {
+    background: #3b82f6;
+    font-size: 17px;
+}
+
+.btn-ticket-operacion:hover {
+    background: #2563eb;
+}
+
+.btn-cancelar-operacion {
+    background: #ef4444;
+}
+
+.btn-cancelar-operacion:hover {
+    background: #dc2626;
+}
+
+.btn-accion-circular:disabled {
+    cursor: not-allowed;
+    opacity: .4 !important;
+    filter: grayscale(.5);
+}
+
+.btn-accion-circular:focus-visible {
+    outline: 3px solid rgba(59, 130, 246, .35);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .menu-acciones-flotantes,
+    .btn-accion-circular,
+    .btn-menu-acciones-corte {
+        transition: none;
+    }
 }
 
 /* El nombre del cliente es el t�tulo de la tarjeta */
@@ -2764,6 +3092,7 @@ td {
 }
 .estado-pendiente { color: #28a745 !important; }
 .estado-cancelado { text-decoration: line-through; color: #dc3545!important; }
+.estado-mixto { color: #b45309 !important; }
 
 
 /* Estilos para el Modal */
@@ -4080,7 +4409,7 @@ td {
     .reporte-item-pago .monto-estado{
         display: flex;
         flex-direction: row;
-        justify-content: space-between;
+        justify-content: space-around;
         font-size: 20px;
     }
     .modal-cuerpo .label-movil { display: none; }
@@ -4097,29 +4426,34 @@ td {
     /* Mostramos el Encabezado de la Tabla */
     .reporte-grid-header {
         display: grid;
-        /* Definimos 6 columnas proporcionales */
-        grid-template-columns: 1.2fr 2.5fr 1.2fr .8fr .5fr .5fr;
+        grid-template-columns: minmax(165px, 1.25fr) minmax(120px, .95fr) minmax(175px, 1.35fr) minmax(210px, 1.7fr) minmax(110px, .9fr);
         gap: 10px;
-        font-weight: bold;
-        background-color: #f5f5f5;
-        padding: 12px;
-        border-bottom: 2px solid #ccc;
-        color: #333;
+        align-items: center;
+        padding: 10px 12px;
+        border-bottom: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #64748b;
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: .01em;
+    }
+
+    .reporte-grid-header > div:last-child {
+        text-align: right;
     }
 
     /* Transformamos el item de tarjeta a fila de tabla */
     .reporte-item-pago {
         display: grid;
-        /* Mismas 6 columnas que el encabezado */
-        grid-template-columns: 1.2fr 2.5fr 1.2fr 1.3fr .5fr;
+        grid-template-columns: minmax(165px, 1.25fr) minmax(120px, .95fr) minmax(175px, 1.35fr) minmax(210px, 1.7fr) minmax(110px, .9fr);
         gap: 10px;
         border: none;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid #e8edf3;
         border-radius: 0;
         margin-bottom: 0;
-        padding: 12px;
+        padding: 9px 12px;
         box-shadow: none;
-        align-items: center; /* Centrado vertical */
+        align-items: stretch;
     }
 
     /* Ocultamos las etiquetas "Mes:", "Fecha:", etc., porque ya hay encabezados */
@@ -4127,7 +4461,7 @@ td {
     /* Ajustes espec�ficos para escritorio */
     .reporte-item-pago div {
         font-size: 14px;
-        color: #333;
+        color: #475569;
     }
 
     .col-cliente {
@@ -4146,6 +4480,164 @@ td {
     .col-monto:before { display: none; }
     .reporte-item-pago .label-movil { display: none; }
 
+    .reporte-item-pago .monto-estado {
+        display: contents;
+    }
+
+    .operacion-identificacion {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        grid-column: 1;
+        grid-row: auto;
+        grid-template-columns: minmax(0, 1fr) 36px;
+        grid-template-rows: auto;
+        align-items: center;
+        align-self: center;
+        gap: 4px 8px;
+        min-width: 0;
+        margin: 0;
+    }
+
+    .folio-operacion-movil {
+        display: block;
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        color: #334155 !important;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .estado-operacion-movil {
+        display: inline-flex;
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: start;
+        min-height: 21px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 600;
+    }
+
+    .reporte-item-pago .col-fecha { grid-column: 2; }
+    .reporte-item-pago .col-cliente { grid-column: 3; }
+    .reporte-item-pago .col-mes { grid-column: 4; }
+    .reporte-item-pago .monto-estado { grid-column: 5; }
+    .reporte-item-pago .col-accion {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        display: flex;
+        align-self: stretch;
+        align-items: center;
+        justify-content: center;
+        overflow: visible;
+    }
+
+    .reporte-item-pago .col-fecha,
+    .reporte-item-pago .col-cliente,
+    .reporte-item-pago .col-mes,
+    .reporte-item-pago .monto-estado {
+        grid-row: auto;
+    }
+
+    .reporte-item-pago .col-fecha {
+        align-self: center;
+        white-space: nowrap;
+        color: #64748b;
+        font-size: 12px;
+        font-weight: 400;
+    }
+
+    .reporte-item-pago .col-cliente {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        align-self: center;
+        gap: 4px;
+        color: #1e293b;
+        font-size: 13px;
+    }
+
+    .cliente-nombre-linea {
+        display: flex;
+        flex-wrap: nowrap;
+    }
+
+    .reporte-item-pago .col-cliente small {
+        flex-basis: auto;
+        margin: 0;
+        color: #94a3b8;
+        font-size: 11px;
+    }
+
+    .cliente-identificadores {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 5px;
+    }
+
+    .reporte-item-pago .col-mes {
+        align-self: center;
+        color: #475569;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    .reporte-item-pago .monto-estado {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 7px;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    .reporte-item-pago .col-mes > .label-movil {
+        display: none;
+    }
+
+    .reporte-item-pago .col-monto {
+        grid-column: auto;
+        grid-row: auto;
+        justify-content: flex-end;
+        font-size: 14px;
+    }
+
+    .reporte-item-pago .col-monto > span {
+        display: none;
+    }
+
+    .reporte-item-pago .col-monto strong {
+        color: #334155;
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    .reporte-item-pago .corte-operacion-detalle {
+        padding: 2px 0;
+        color: #64748b;
+        font-size: 12.5px;
+        font-weight: 500;
+    }
+
+    .reporte-item-pago .corte-operacion-detalle strong {
+        color: #475569;
+        font-size: 13px;
+        font-weight: 650;
+    }
+
+    .reporte-item-pago .col-estado {
+        display: flex;
+        justify-content: flex-end;
+        margin: 0;
+        text-align: right;
+    }
 
     .col-estado {
         text-align: left; /* Alineado a la izquierda */
@@ -4153,20 +4645,14 @@ td {
     }
     /*eSTILOS PARA EL BOTON DE ELIMINAR */
     .col-accion {
-        top: 10px;
-        right: 10px;
+        top: auto;
+        right: auto;
     }
     .reporte-item-pago {
         position: relative; /* Para que el bot�n se posicione respecto a la tarjeta */
     }
 
     /* Si est�s en modo supervisi�n, redistribuye las columnas para ocupar el 100% del ancho */
-.sin-accion .reporte-grid-header{
-    grid-template-columns: 1fr 2fr 1fr .5fr ; /* Adapta estos valores a las proporciones originales de tus primeras 4 columnas */
-}
-.sin-accion .reporte-item-pago {
-    grid-template-columns: 1fr 2fr 1fr .5fr; /* Adapta estos valores a las proporciones originales de tus primeras 4 columnas */
-}
     /* =========================================================
    VISTA DE ESCRITORIO (Pantallas de 980px o m�s)
    Transforma las tarjetas en filas estilo tabla
@@ -4262,8 +4748,78 @@ td {
 
 .reporte-item-pago .monto-estado{
     display: flex;
-    justify-content: space-between;
-    font-size: 20px;
+    flex-direction: column;
+    gap: 8px;
+}
+
+@media (max-width: 979px) {
+    .operacion-identificacion {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content 36px;
+        grid-template-rows: auto auto;
+        align-items: center;
+        justify-content: initial;
+        gap: 0 8px;
+        min-height: 36px;
+        margin-bottom: 0;
+    }
+
+    .reporte-item-pago .folio-operacion-movil {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .reporte-item-pago .estado-operacion-movil {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: start;
+    }
+
+    .reporte-item-pago .col-accion {
+        grid-column: 3;
+        grid-row: 1;
+        display: flex;
+        align-self: start;
+        align-items: flex-start;
+        justify-content: flex-end;
+        overflow: visible;
+    }
+
+    .acciones-operacion-corte {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        min-height: 36px;
+        margin-left: 0;
+    }
+
+    .btn-menu-acciones-corte {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    .menu-acciones-flotantes {
+        position: absolute;
+        top: 50%;
+        right: 42px;
+        left: auto;
+        width: max-content;
+        max-height: none;
+        overflow: visible;
+        flex-direction: row;
+        justify-content: flex-end;
+        transform: translate(8px, -50%);
+    }
+
+    .acciones-operacion-corte.is-open .menu-acciones-flotantes {
+        transform: translate(0, -50%);
+    }
+
+    .reporte-item-pago .monto-estado > .col-estado {
+        display: none !important;
+    }
 }
 
 /* --- 5. Pie y Botones del Modal --- */

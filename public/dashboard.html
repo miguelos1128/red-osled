@@ -672,12 +672,11 @@
                 <div class="reporte-grid-container">
                     
                     <div class="reporte-grid-header">
+                        <div>Operación</div>
                         <div>Fecha</div>
-                        <div>Cliente</div>
-                        <div>Mes Pagado</div>
-                        <div>Monto</div>
-                        <div class="estado-borrar">Estado</div>
-                        <div>Acción</div>
+                        <div>Cliente / ID</div>
+                        <div>Mes / monto</div>
+                        <div>Total aplicado</div>
                     </div>
 
                     <div id="tabla-corte-body" class="reporte-grid-body seccion-colapsable-contenido">
@@ -5289,6 +5288,113 @@ Que tengas una excelente ${saludoTiempo}. ${emojiTiempo}
             btnWhatsapp.href = linkWhats;
         }
 
+        function obtenerDetalleReactivacionGuardado(observaciones) {
+            const coincidencia = String(observaciones || '').match(
+                /Reactivado con abono:\s*\$([\d.]+)\s+de\s+\$([\d.]+).*?Saldo pendiente:\s*\$([\d.]+)/i
+            );
+            if (!coincidencia) return null;
+
+            const adeudoAnterior = Number(coincidencia[2]);
+            const saldoPendiente = Number(coincidencia[3]);
+            if (!Number.isFinite(adeudoAnterior) || !Number.isFinite(saldoPendiente) || saldoPendiente <= 0) return null;
+            return { adeudoAnterior, saldoPendiente };
+        }
+
+        function reenviarComprobantePagoDesdeCorte(grupo) {
+            const telefono = String(grupo.telefono || '').replace(/\D/g, '');
+            if (!telefono) {
+                alert('El cliente no tiene un teléfono registrado para WhatsApp.');
+                return;
+            }
+
+            const telefonoWhatsapp = telefono.length === 10 ? `52${telefono}` : telefono;
+            const hora = new Date().getHours();
+            const saludoTiempo = hora < 12 ? 'día' : hora < 19 ? 'tarde' : 'noche';
+            const emojiSaludo = '👋';
+            const emojiMes = '📌';
+            const emojiCorrecto = '✅';
+            const emojiDinero = '💰';
+            const emojiFecha = '📅';
+            const emojiGracias = '🙌';
+            const emojiTiempo = hora < 12 ? '☀️' : hora < 19 ? '🌇' : '🌜';
+            const detalle = grupo.detalles.map(pago => {
+                const mes = formatearMesPagadoVisible(pago.mes_pagado);
+                const monto = (Number(pago.monto) || 0).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+                const ajuste = Number(pago.monto_ajuste_aplicado) || 0;
+                const cargo = Number(pago.monto_cargo_aplicado) || 0;
+                const ajusteTexto = ajuste > 0 ? `\n   Saldo a favor aplicado: $${Math.floor(ajuste)}` : '';
+                const cargoTexto = cargo > 0 ? `\n   Cargo aplicado: $${Math.floor(cargo)}` : '';
+                return `${emojiMes} *${mes}:* $${monto}${ajusteTexto}${cargoTexto}`;
+            }).join('\n');
+            const sumaDetalle = grupo.detalles.reduce((suma, pago) => suma + (Number(pago.monto) || 0), 0);
+            const totalRecibido = grupo.operacion_monto_recibido !== null && grupo.operacion_monto_recibido !== undefined
+                ? Number(grupo.operacion_monto_recibido) || 0
+                : sumaDetalle;
+            const totalFormateado = totalRecibido.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+            const fechaPago = grupo.operacion_fecha_pago || grupo.fecha_pago;
+            const fechaFormateada = fechaPago && !Number.isNaN(new Date(fechaPago).getTime())
+                ? new Date(fechaPago).toLocaleDateString('es-MX')
+                : 'No disponible';
+            const folioTexto = grupo.operacion_folio ? `🧾 *Folio de operación:* ${grupo.operacion_folio}\n` : '';
+            const datosReactivacion = grupo.operacion_tipo === 'reactivacion'
+                ? obtenerDetalleReactivacionGuardado(grupo.operacion_observaciones)
+                : null;
+            const textoReactivacion = datosReactivacion
+                ? `\n📶 *Tu servicio fue reactivado.*\n💳 *Adeudo antes del pago:* $${datosReactivacion.adeudoAnterior.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}\n⚠️ *Saldo pendiente:* $${datosReactivacion.saldoPendiente.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}\n`
+                : '';
+            const textoNumeroCliente = mostrarPresentacionNumeroCliente
+                ? '🎉 Nos estamos actualizando para atenderte mejor con nuestro nuevo sistema. Ahora tienes un número de cliente.\n\nTe recomendamos guardarlo, ya que te servirá para identificar tu servicio al realizar tus próximos pagos o reportes.'
+                : '';
+            const nombreCliente = grupo.alias_cliente || grupo.cliente || 'cliente';
+            const codigoCliente = grupo.codigo_cliente || grupo.ip || 'Sin código';
+            const mensaje =
+`Hola *${nombreCliente}* ${emojiSaludo}
+
+Te confirmamos que tu pago correspondiente a:
+
+${detalle}
+
+ha sido *registrado correctamente* ${emojiCorrecto}
+
+${folioTexto}${emojiDinero} *Monto recibido:* $${totalFormateado}
+${emojiFecha} *Fecha de pago:* ${fechaFormateada}
+🆔 *Número de cliente*: ${codigoCliente}
+${textoReactivacion}
+
+${textoNumeroCliente}
+
+Agradecemos mucho tu puntualidad y confianza ${emojiGracias}
+
+Que tengas una excelente ${saludoTiempo}. ${emojiTiempo}
+
+*${firmaMensajes}*`;
+            const enlace = `https://api.whatsapp.com/send/?phone=${telefonoWhatsapp}&text=${encodeURIComponent(mensaje)}&type=phone_number&app_absent=0`;
+            window.open(enlace, '_blank');
+        }
+
+        function reimprimirTicketPagoDesdeCorte(grupo) {
+            const detalle = grupo.detalles.map(pago => ({
+                mes: formatearMesPagadoVisible(pago.mes_pagado),
+                mes_pagado: pago.mes_pagado,
+                monto: pago.monto,
+                tipo: pago.tipo_pago,
+                es_cargo: /cargo/i.test(String(pago.mes_pagado || '')),
+                ajuste_aplicado: pago.monto_ajuste_aplicado,
+                cargo_aplicado: pago.monto_cargo_aplicado
+            }));
+            const operacionPago = grupo.operacion_pago_id ? {
+                folio: grupo.operacion_folio,
+                monto_recibido: grupo.operacion_monto_recibido,
+                fecha_pago: grupo.operacion_fecha_pago || grupo.fecha_pago
+            } : null;
+            const clienteTicket = {
+                alias_cliente: grupo.alias_cliente || grupo.cliente,
+                nombre_completo: grupo.cliente,
+                codigo_cliente: grupo.codigo_cliente || grupo.ip
+            };
+            generarTicketImpresion(detalle, operacionPago, clienteTicket);
+        }
+
         function formatearPaqueteMensajeBienvenida(paquete) {
             const nombre = paquete?.nombre_paquete || paquete?.paquete_nombre || paquete?.paquete_display || paquete?.paquete || 'Paquete contratado';
             const velocidad = formatearNumeroPaquete(paquete?.velocidad_mbps || paquete?.paquete_velocidad_mbps);
@@ -5632,7 +5738,7 @@ ${linkVelocidad}
         }
  */
         // 2. Función que crea el ticket visual
-        function generarTicketImpresion(detalle, operacionPago = ultimaOperacionPago) {
+        function generarTicketImpresion(detalle, operacionPago = ultimaOperacionPago, clienteRecibo = clienteSeleccionado) {
             //console.log(detalle)
             if (!detalle || detalle.length === 0) {
                 alert("Error: No hay datos para el ticket. El pago se registró pero el desglose falló.");
@@ -5640,8 +5746,12 @@ ${linkVelocidad}
                 return;
             }
             console.log("llegando a imprimir ticket" + detalle)
-            console.log("cliente seleccionado " + clienteSeleccionado)
             const ventana = window.open('', '_blank', 'width=900,height=1200');
+            if (!ventana) {
+                alert('El navegador bloqueó la ventana del comprobante. Permite las ventanas emergentes para imprimir.');
+                return;
+            }
+            clienteRecibo = clienteRecibo || {};
             
             // Generamos las filas de la tabla del ticket
             let filasTicket = detalle.map(item => {
@@ -5653,9 +5763,10 @@ ${linkVelocidad}
                     cargoAplicado > 0 ? `<br><small>Cargo aplicado: $${Math.floor(cargoAplicado).toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</small>` : ''
                 ].join('');
                 const tipoTicket = item.es_cargo ? '(Cargo)' : item.tipo === 'abono' ? '(Abono)' : '';
+                const mesTicket = escaparHtml(item.mes || formatearMesPagadoVisible(item.mes_pagado) || '-');
                 return `
                 <tr>
-                    <td style="padding: 5px 0;">${item.mes} ${tipoTicket}${ajusteTexto}</td>
+                    <td style="padding: 5px 0;">${mesTicket} ${tipoTicket}${ajusteTexto}</td>
                     <td align="right" style="padding: 5px 0;">$${montoFormateado}</td>
                 </tr>
             `;
@@ -5663,6 +5774,12 @@ ${linkVelocidad}
 
             const total = Number(operacionPago?.monto_recibido)
                 || detalle.reduce((acc, item) => acc + (parseFloat(item.monto) || 0), 0);
+            const fechaTicket = operacionPago?.fecha_pago
+                ? new Date(operacionPago.fecha_pago).toLocaleString('es-MX')
+                : ObtenerFecha();
+            const nombreClienteTicket = escaparHtml(clienteRecibo.alias_cliente || clienteRecibo.nombre_completo || 'Sin nombre');
+            const codigoClienteTicket = escaparHtml(clienteRecibo.codigo_cliente || 'Sin código');
+            const folioTicket = operacionPago?.folio ? `<br><strong>Folio:</strong> ${escaparHtml(operacionPago.folio)}` : '';
 
             // Escribimos el HTML del ticket (Estilo Recibo Térmico)
             ventana.document.write(`
@@ -5681,13 +5798,13 @@ ${linkVelocidad}
                     <div class="text-center">
                         <h2 style="margin:0;">RED OSLED</h2>
                         <p style="margin:5px 0;">Internet de Alta Velocidad</p>
-                        <p style="font-size:12px;">Fecha: ${ObtenerFecha()}</p>
+                        <p style="font-size:12px;">Fecha: ${fechaTicket}</p>
                     </div>
                     
                     <div class="divider"></div>
                     
-                    <p><strong>Cliente:</strong> ${clienteSeleccionado.alias_cliente}<br>
-                    <strong>No. cliente:</strong> ${clienteSeleccionado.codigo_cliente || 'Sin codigo'}${operacionPago?.folio ? `<br><strong>Folio:</strong> ${operacionPago.folio}` : ''}</p>
+                    <p><strong>Cliente:</strong> ${nombreClienteTicket}<br>
+                    <strong>No. cliente:</strong> ${codigoClienteTicket}${folioTicket}</p>
                     
                     <div class="divider"></div>
                     
@@ -7397,97 +7514,217 @@ ${linkVelocidad}
                 reporteBody.innerHTML = ''; 
                 let totalModal = 0;
 
-                 // ✂️ 1. OCULTAR ENCABEZADO DE ACCIÓN EN MODO SUPERVISIÓN
-                const headerAccion = document.querySelector('.reporte-grid-header div:last-child');
-                if (headerAccion) {
-                    headerAccion.style.display = esSupervision ? 'none' : '';
-                }
-                const headerEtado = document.querySelector('.reporte-grid-header .estado-borrar');
-                if (headerEtado) {
-                    headerEtado.style.display = esSupervision ? 'none' : '';
-                }
+                // Agrupamos por operación; cada pago antiguo sin folio conserva su propia fila.
+                const esHistorico = corteHistoricoId !== null;
+                const estadoActivo = esHistorico ? 1 : 0;
+                const estadoCancelado = esHistorico ? 4 : 3;
+                const gruposPagos = new Map();
 
-                const gridContainer = document.querySelector('.reporte-grid-container');
-                if (gridContainer) {
-                    gridContainer.classList.toggle('sin-accion', esSupervision);
-                }
-
-                // LÓGICA DE DETALLES
-                const operacionesConBotonCancelar = new Set();
-                data.detalles.forEach(pago => { 
-                    const fechaString = new Date(pago.fecha_pago).toLocaleString('es-MX', {
-                        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false
-                    });
-
-                    // Lógica de estados dinámica (Entiende estados del pasado y del presente)
-                    const estado = parseInt(pago.estado_corte);
-                    const esHistorico = corteHistoricoId !== null;
-                    const estadoActivo = esHistorico ? 1 : 0;
-                    const estadoCancelado = esHistorico ? 4 : 3;
-
-                    let claseEstado = '';
-                    let nombreEstado = ''; 
-                    let mostrarBoton = false;
-                    
-                    if (estado === estadoCancelado) {
-                        claseEstado = 'estado-cancelado';
-                        nombreEstado = 'Cancelado'
-                        mostrarBoton = false;
-                    } else if (estado === estadoActivo) {
-                        claseEstado = esHistorico ? 'estado-cerrado' : 'estado-pendiente';
-                        nombreEstado = esHistorico ? 'Cerrado' : 'Pendiente';
-                        mostrarBoton = !esSupervision; 
+                data.detalles.forEach(pago => {
+                    const operacionId = parseInt(pago.operacion_pago_id, 10) || null;
+                    const claveGrupo = operacionId ? `operacion-${operacionId}` : `pago-${pago.id}`;
+                    let grupo = gruposPagos.get(claveGrupo);
+                    if (!grupo) {
+                        grupo = {
+                            ...pago,
+                            operacion_pago_id: operacionId,
+                            detalles: []
+                        };
+                        gruposPagos.set(claveGrupo, grupo);
+                    }
+                    grupo.detalles.push(pago);
+                    if (parseInt(pago.estado_corte) === estadoActivo) {
                         totalModal += parseFloat(pago.monto) || 0;
                     }
-                    
+                });
+
+                gruposPagos.forEach(grupo => {
+                    const pagosGrupo = grupo.detalles;
+                    const estadosGrupo = pagosGrupo.map(pago => parseInt(pago.estado_corte));
+                    const todoActivo = estadosGrupo.every(estado => estado === estadoActivo);
+                    const todoCancelado = estadosGrupo.every(estado => estado === estadoCancelado);
+                    let claseEstado = '';
+                    let nombreEstado = '';
+
+                    if (todoCancelado) {
+                        claseEstado = 'estado-cancelado';
+                        nombreEstado = 'Cancelado';
+                    } else if (todoActivo) {
+                        claseEstado = esHistorico ? 'estado-cerrado' : 'estado-pendiente';
+                        nombreEstado = esHistorico ? 'Cerrado' : 'Pendiente';
+                    } else {
+                        claseEstado = 'estado-mixto';
+                        nombreEstado = 'Mixto';
+                    }
+
+                    const fechaPago = grupo.operacion_fecha_pago || grupo.fecha_pago;
+                    const fechaString = fechaPago && !Number.isNaN(new Date(fechaPago).getTime())
+                        ? new Date(fechaPago).toLocaleString('es-MX', {
+                            year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hour12: false
+                        })
+                        : 'Fecha no disponible';
+                    const totalGrupo = pagosGrupo.reduce((total, pago) => total + (parseFloat(pago.monto) || 0), 0);
+                    const mesesHtml = pagosGrupo.map(pago => {
+                        const mes = escaparHtml(formatearMesPagadoVisible(pago.mes_pagado));
+                        const monto = (parseFloat(pago.monto) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        return `<div class="corte-operacion-detalle"><span>${mes}</span><strong>$${monto}</strong></div>`;
+                    }).join('');
+                    const folioVisible = grupo.operacion_folio
+                        ? `Folio: ${escaparHtml(grupo.operacion_folio)}`
+                        : 'Pago anterior sin folio';
                     const itemPago = document.createElement('div');
                     itemPago.className = 'reporte-item-pago';
-                    const mesVisible = formatearMesPagadoVisible(pago.mes_pagado);
-                    const operacionId = parseInt(pago.operacion_pago_id, 10) || null;
-                    const mostrarBotonOperacion = !operacionId || !operacionesConBotonCancelar.has(operacionId);
-                    if (operacionId) operacionesConBotonCancelar.add(operacionId);
-                    const folioOperacion = String(pago.operacion_folio || '').replace(/'/g, '');
-                    const accionCancelar = operacionId
-                        ? `cancelarOperacionPago(${operacionId}, '${folioOperacion}')`
-                        : `cancelarPago(${pago.id})`;
-                    const tituloCancelar = operacionId
-                        ? `Cancelar toda la operación ${escaparHtml(folioOperacion)}`
-                        : 'Cancelar Pago';
-
-                    const htmlBoton = mostrarBoton && mostrarBotonOperacion
-                        ? `<button class="btn-eliminar-pago" title="${tituloCancelar}" onclick="${accionCancelar}">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3V2h11v1h-11Z"/></svg>
-                        </button>` : '';
-                    
                     itemPago.innerHTML = `
-                        <div class="col-fecha"><span class="label-movil">Fecha: </span>${fechaString}</div>
-                        <div class="col-cliente"><span class="label-movil">Cliente: </span>${pago.cliente} / ${pago.ip}</div>
-                        <div class="col-mes"><span class="label-movil">Mes Pagado: </span>${escaparHtml(mesVisible)}${pago.operacion_folio ? `<br><small>Folio: ${escaparHtml(pago.operacion_folio)}</small>` : ''}</div>
-                        <div class="monto-estado">
-                            <div class="col-monto">$${parseFloat(pago.monto).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                            <div class="col-estado ${claseEstado} estado-borrar">${nombreEstado}</div>
+                        <div class="operacion-identificacion">
+                            <div class="folio-operacion-movil">${folioVisible}</div>
+                            <strong class="estado-operacion-movil estado-borrar ${claseEstado}">${nombreEstado}</strong>
+                            <div class="col-accion"></div>
                         </div>
-                        <div class="col-accion">${htmlBoton}</div>
+                        <div class="col-fecha"><span class="label-movil">📅 Registrado el: </span>${escaparHtml(fechaString)}</div>
+                        <div class="col-cliente">
+                            <div class="cliente-nombre-linea">
+                                <span class="label-movil">Cliente: </span>
+                                <strong>${escaparHtml(grupo.cliente)}</strong>
+                            </div>
+                            <div class="cliente-identificadores">
+                                <small>${escaparHtml(grupo.ip)}</small>
+                            </div>
+                        </div>
+                        <div class="col-mes">
+                            <span class="label-movil">Meses pagados: </span>
+                            <div class="lista-conceptos-operacion">${mesesHtml}</div>
+                        </div>
+                        <div class="monto-estado">
+                            <div class="col-monto">
+                                <span>Total aplicado</span>
+                                <strong>$${totalGrupo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                            </div>
+                        </div>
                     `;
-                    
-                    // ✂️ 2. OCULTAR CELDA DE ACCIÓN EN MODO SUPERVISIÓN
+
+                    const colAccion = itemPago.querySelector('.col-accion');
                     if (esSupervision) {
-                        const colAccion = itemPago.querySelector('.col-accion');
                         if (colAccion) colAccion.style.display = 'none';
-                        const estadoBorrar = itemPago.querySelector('.estado-borrar');
-                        if (estadoBorrar) estadoBorrar.style.display = 'none';
+                        itemPago.querySelectorAll('.estado-borrar').forEach(estado => {
+                            estado.style.display = 'none';
+                        });
+                    } else if (todoActivo) {
+                        const acciones = document.createElement('div');
+                        acciones.className = 'acciones-operacion-corte';
+                        let temporizadorOcultarAcciones;
+
+                        const botonMenu = document.createElement('button');
+                        botonMenu.type = 'button';
+                        botonMenu.className = 'btn-menu-acciones-corte';
+                        botonMenu.textContent = '•••';
+                        botonMenu.setAttribute('aria-label', 'Mostrar acciones de la operación');
+                        botonMenu.setAttribute('aria-haspopup', 'true');
+                        botonMenu.setAttribute('aria-expanded', 'false');
+                        botonMenu.title = 'Mostrar acciones';
+                        botonMenu.addEventListener('click', event => {
+                            event.stopPropagation();
+                            if (event.detail > 0 && window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+                            clearTimeout(temporizadorOcultarAcciones);
+                            const abierto = acciones.classList.toggle('is-open');
+                            botonMenu.setAttribute('aria-expanded', String(abierto));
+                        });
+                        acciones.addEventListener('mouseenter', () => {
+                            if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+                            clearTimeout(temporizadorOcultarAcciones);
+                            acciones.classList.add('is-open');
+                            botonMenu.setAttribute('aria-expanded', 'true');
+                        });
+                        acciones.addEventListener('mouseleave', () => {
+                            if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+                            temporizadorOcultarAcciones = setTimeout(() => {
+                                acciones.classList.remove('is-open');
+                                botonMenu.setAttribute('aria-expanded', 'false');
+                            }, 800);
+                        });
+                        acciones.addEventListener('keydown', event => {
+                            if (event.key === 'Escape') {
+                                acciones.classList.remove('is-open');
+                                botonMenu.setAttribute('aria-expanded', 'false');
+                                botonMenu.focus();
+                            }
+                        });
+                        acciones.appendChild(botonMenu);
+
+                        const menuFlotante = document.createElement('div');
+                        menuFlotante.className = 'menu-acciones-flotantes';
+                        menuFlotante.setAttribute('aria-label', 'Acciones del pago');
+
+                        const botonWhatsapp = document.createElement('button');
+                        botonWhatsapp.type = 'button';
+                        botonWhatsapp.className = 'btn-accion-circular btn-whatsapp-operacion';
+                        botonWhatsapp.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a9.8 9.8 0 0 0-8.4 14.9L2.4 22l5.3-1.4A10 10 0 1 0 12 2Zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3.1.8.8-3-.2-.3A8 8 0 1 1 12 20Zm4.4-5.9c-.2-.1-1.4-.7-1.6-.8-.2-.1-.4-.1-.5.1-.2.2-.6.8-.8.9-.1.2-.3.2-.5.1-.2-.1-1-.4-1.9-1.2-.7-.6-1.2-1.4-1.3-1.6-.1-.2 0-.3.1-.5l.4-.4.2-.4c.1-.2 0-.3 0-.4l-.7-1.7c-.2-.4-.4-.4-.5-.4h-.5c-.2 0-.4.1-.6.3-.2.2-.8.8-.8 1.9 0 1.1.8 2.1.9 2.2.1.2 1.6 2.5 3.9 3.4.5.2.9.3 1.2.4.5.2 1 .1 1.4.1.4-.1 1.4-.6 1.6-1.1.2-.5.2-1 .1-1.1-.1-.1-.2-.2-.4-.2Z"/></svg>';
+                        botonWhatsapp.disabled = !String(grupo.telefono || '').replace(/\D/g, '');
+                        botonWhatsapp.title = botonWhatsapp.disabled ? 'El cliente no tiene teléfono registrado' : 'Abrir WhatsApp con el comprobante';
+                        botonWhatsapp.setAttribute('aria-label', botonWhatsapp.title);
+                        botonWhatsapp.addEventListener('click', event => {
+                            event.stopPropagation();
+                            clearTimeout(temporizadorOcultarAcciones);
+                            acciones.classList.remove('is-open');
+                            botonMenu.setAttribute('aria-expanded', 'false');
+                            reenviarComprobantePagoDesdeCorte(grupo);
+                        });
+                        menuFlotante.appendChild(botonWhatsapp);
+
+                        const botonCancelar = document.createElement('button');
+                        botonCancelar.type = 'button';
+                        botonCancelar.className = 'btn-accion-circular btn-cancelar-operacion';
+                        botonCancelar.innerHTML = '<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5Zm3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6Z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1ZM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118ZM2.5 3V2h11v1h-11Z"/></svg>';
+                        botonCancelar.title = grupo.operacion_pago_id
+                            ? `Cancelar toda la operación ${grupo.operacion_folio || grupo.operacion_pago_id}`
+                            : 'Cancelar este pago';
+                        botonCancelar.setAttribute('aria-label', botonCancelar.title);
+                        botonCancelar.addEventListener('click', () => {
+                            clearTimeout(temporizadorOcultarAcciones);
+                            acciones.classList.remove('is-open');
+                            botonMenu.setAttribute('aria-expanded', 'false');
+                            if (grupo.operacion_pago_id) {
+                                cancelarOperacionPago(grupo.operacion_pago_id, grupo.operacion_folio || `OP-${grupo.operacion_pago_id}`);
+                            } else {
+                                cancelarPago(grupo.id);
+                            }
+                        });
+                        menuFlotante.appendChild(botonCancelar);
+
+                        const botonTicket = document.createElement('button');
+                        botonTicket.type = 'button';
+                        botonTicket.className = 'btn-accion-circular btn-ticket-operacion';
+                        botonTicket.textContent = '🖨️';
+                        botonTicket.title = 'Reimprimir el comprobante de esta operación';
+                        botonTicket.setAttribute('aria-label', botonTicket.title);
+                        botonTicket.addEventListener('click', event => {
+                            event.stopPropagation();
+                            clearTimeout(temporizadorOcultarAcciones);
+                            acciones.classList.remove('is-open');
+                            botonMenu.setAttribute('aria-expanded', 'false');
+                            reimprimirTicketPagoDesdeCorte(grupo);
+                        });
+                        menuFlotante.appendChild(botonTicket);
+                        acciones.appendChild(menuFlotante);
+                        colAccion.appendChild(acciones);
                     }
-                    
+
                     reporteBody.appendChild(itemPago);
 
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = `
-                        <td>${fechaString}</td>
-                        <td>${pago.cliente}</td>
-                        <td>${escaparHtml(mesVisible)}</td>
-                        <td>$${parseFloat(pago.monto).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    `;
-                    reporteAuthBodyPrint.appendChild(tr);
+                    // El reporte imprimible del corte conserva una línea por mensualidad y sus mismos totales.
+                    pagosGrupo.forEach(pago => {
+                        const fechaDetalle = new Date(pago.fecha_pago).toLocaleString('es-MX', {
+                            year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false
+                        });
+                        const mesVisible = formatearMesPagadoVisible(pago.mes_pagado);
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td>${escaparHtml(fechaDetalle)}</td>
+                            <td>${escaparHtml(pago.cliente)}</td>
+                            <td>${escaparHtml(mesVisible)}</td>
+                            <td>$${(parseFloat(pago.monto) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        `;
+                        reporteAuthBodyPrint.appendChild(tr);
+                    });
                 });
 
                 // LÓGICA DE GASTOS

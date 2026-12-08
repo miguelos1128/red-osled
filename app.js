@@ -3850,11 +3850,27 @@ app.get('/api/corte-caja/:usuarioId', async (req, res) => {
         const montoEntregado = ultimoCorte.length > 0 ? parseFloat(ultimoCorte[0].monto_entregado) : 0.00;
         // 2. Obtener los pagos pendientes (Mensualidades exclusivas de clientes)
         const [detalles] = await db.query(
-            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente, COALESCE(c.codigo_cliente, c.direccion_ip) as ip,
-                    p.mes_pagado, p.monto, p.estado_corte, p.operacion_pago_id, op.folio AS operacion_folio
+            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente, c.alias_cliente, c.telefono,
+                    c.codigo_cliente, COALESCE(c.codigo_cliente, c.direccion_ip) as ip,
+                    p.mes_pagado, p.monto, p.tipo_pago, p.estado_corte, p.operacion_pago_id,
+                    COALESCE(aj.monto_ajuste_aplicado, 0) AS monto_ajuste_aplicado,
+                    COALESCE(aj.monto_cargo_aplicado, 0) AS monto_cargo_aplicado,
+                    op.folio AS operacion_folio, op.monto_recibido AS operacion_monto_recibido,
+                    op.fecha_pago AS operacion_fecha_pago, op.tipo_operacion AS operacion_tipo,
+                    bs.observaciones AS operacion_observaciones
              FROM pagos p 
              JOIN clientes c ON p.cliente_id = c.id 
              LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
+             LEFT JOIN bitacora_servicio bs ON bs.id = op.bitacora_suspension_id
+             LEFT JOIN (
+                SELECT a.pago_id,
+                       SUM(CASE WHEN b.monto_ajuste > 0 THEN a.monto_aplicado ELSE 0 END) AS monto_ajuste_aplicado,
+                       SUM(CASE WHEN b.monto_ajuste < 0 THEN a.monto_aplicado ELSE 0 END) AS monto_cargo_aplicado
+                FROM aplicaciones_ajustes_servicio a
+                JOIN bitacora_servicio b ON b.id = a.bitacora_id
+                WHERE a.pago_id IS NOT NULL
+                GROUP BY a.pago_id
+             ) aj ON aj.pago_id = p.id
              WHERE p.usuario_id = ? AND p.estado_corte IN (0, 3)
              ORDER BY p.id DESC`,
             [usuarioId]
@@ -3926,9 +3942,13 @@ app.get('/api/corte-caja-historico/:corteId', async (req, res) => {
 
         // B) Buscamos los pagos amarrados a este candado
         const [detalles] = await db.query(
-            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente, COALESCE(c.codigo_cliente, c.direccion_ip) as ip, p.mes_pagado, p.monto, p.estado_corte 
+            `SELECT p.id, p.fecha_pago, c.nombre_completo as cliente,
+                    COALESCE(c.codigo_cliente, c.direccion_ip) as ip,
+                    p.mes_pagado, p.monto, p.estado_corte, p.operacion_pago_id,
+                    op.folio AS operacion_folio, op.fecha_pago AS operacion_fecha_pago
              FROM pagos p 
              JOIN clientes c ON p.cliente_id = c.id 
+             LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
              WHERE p.corte_id = ? 
              ORDER BY p.id DESC`,
             [corteId]

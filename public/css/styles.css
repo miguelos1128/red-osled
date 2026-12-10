@@ -3716,6 +3716,79 @@ td {
     font-weight: bold;
 }
 
+.historial-pagos-con-folio .item-operacion-pago {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto auto;
+    align-items: center;
+    gap: 5px 10px;
+    padding: 12px 0;
+}
+
+.historial-pagos-con-folio .col-folio {
+    grid-column: 1;
+    grid-row: 1;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 650;
+}
+
+.historial-pagos-con-folio .col-fecha {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    color: #64748b;
+    font-size: 12px;
+}
+
+.historial-pagos-con-folio .col-mes {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    min-width: 0;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.historial-pagos-con-folio .historial-meses-lista {
+    display: grid;
+    gap: 3px;
+    margin-top: 4px;
+}
+
+.historial-pagos-con-folio .historial-mes-detalle {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.historial-pagos-con-folio .historial-mes-detalle strong {
+    color: #334155;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.historial-pagos-con-folio .col-cobro {
+    grid-column: 1;
+    grid-row: 3;
+    color: #64748b;
+    font-size: 12px;
+}
+
+.historial-pagos-con-folio .col-monto {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    justify-self: end;
+    display: block;
+    text-align: right;
+    color: #1e293b;
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 /* Bot�n de cerrar abajo */
 .btn-cerrar-modal {
     margin-top: 15px;
@@ -4301,32 +4374,341 @@ td {
 }
 
 .tabla-contenedor { overflow-x: auto; border: 1px solid #eee; border-radius: 8px; }
-.tabla-pagos { width: 100%; border-collapse: collapse; min-width: 500px; }
+.tabla-pagos { width: 100%; border-collapse: collapse; min-width: 720px; }
 .tabla-pagos th, .tabla-pagos td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; }
 .tabla-pagos th { background: #f8f9fa; color: #34495e; font-size: 0.9rem; text-transform: uppercase;}
 .tabla-pagos tbody tr:hover { background-color: #f1f2f6; }
+.tabla-pagos td { vertical-align: top; }
+.tabla-pagos th:nth-child(1), .tabla-pagos td:nth-child(1) { min-width: 90px; }
+.tabla-pagos th:nth-child(2), .tabla-pagos td:nth-child(2) { min-width: 100px; }
+.tabla-pagos th:nth-child(3), .tabla-pagos td:nth-child(3) { min-width: 160px; }
+.tabla-pagos th:nth-child(4), .tabla-pagos td:nth-child(4) { min-width: 220px; }
+.tabla-pagos th:nth-child(5), .tabla-pagos td:nth-child(5) { min-width: 110px; }
+
+.historial-pagos-paginacion {
+    display: flex;
+    justify-content: center;
+    padding: 14px 0 4px;
+}
+
+.btn-ver-mas-pagos {
+    min-width: 150px;
+    padding: 9px 18px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #1d4ed8;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-ver-mas-pagos:hover:not(:disabled) {
+    border-color: #93c5fd;
+    background: #eff6ff;
+}
+
+.btn-ver-mas-pagos:disabled {
+    color: #64748b;
+    cursor: wait;
+}
+
+.btn-ver-mas-pagos[hidden] {
+    display: none;
+}
+
+@media (max-width: 979px) {
+    #seccion-finanzas .finanzas-header {
+        flex-wrap: wrap;
+    }
+
+    #seccion-finanzas .finanzas-header h3 {
+        flex: 1 1 220px;
+    }
+
+    #seccion-finanzas .finanzas-resumen {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    #seccion-finanzas .tarjeta-resumen {
+        min-width: 0;
+        padding: 12px;
+    }
+
+    #seccion-finanzas .tarjeta-resumen h4 {
+        font-size: clamp(1.1rem, 3vw, 1.5rem);
+        overflow-wrap: anywhere;
+    }
+
+    #seccion-finanzas .tabla-contenedor {
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+    }
+
+    #seccion-finanzas .tabla-pagos,
+    #seccion-finanzas .tabla-pagos tbody {
+        display: block;
+        width: 100%;
+        min-width: 0;
+    }
+
+    #seccion-finanzas .tabla-pagos thead {
+        display: none;
+    }
+
+    #seccion-finanzas .tabla-pagos tbody {
+        display: grid;
+        gap: 12px;
+    }
+
+    #seccion-finanzas .tabla-pagos tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        padding: 9px 14px;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #fff;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+    }
+
+    #seccion-finanzas .tabla-pagos tbody tr:hover {
+        background: #fff;
+    }
+
+    #seccion-finanzas .tabla-pagos tbody td[colspan] {
+        display: block;
+        border-bottom: 0;
+    }
+
+    #seccion-finanzas .tabla-pagos tbody td[colspan]::before {
+        content: none !important;
+    }
+
+    #seccion-finanzas .tabla-pagos td {
+        display: grid;
+        grid-template-columns: 76px minmax(0, 1fr);
+        align-items: baseline;
+        gap: 8px;
+        width: auto;
+        min-width: 0 !important;
+        padding: 8px 0;
+        border-bottom: 1px solid #eef2f7;
+        overflow-wrap: anywhere;
+    }
+
+    #seccion-finanzas .tabla-pagos td::before {
+        color: #64748b;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+
+    #seccion-finanzas .tabla-pagos td:nth-child(1)::before { content: 'Folio'; }
+    #seccion-finanzas .tabla-pagos td:nth-child(2)::before { content: 'Fecha'; }
+    #seccion-finanzas .tabla-pagos td:nth-child(3)::before { content: 'Cobrador'; }
+    #seccion-finanzas .tabla-pagos td:nth-child(4)::before { content: 'Meses'; }
+    #seccion-finanzas .tabla-pagos td:nth-child(5)::before { content: 'Cantidad'; }
+
+    #seccion-finanzas .tabla-pagos td.pago-meses-operacion {
+        display: block;
+        min-width: 0;
+    }
+
+    #seccion-finanzas .tabla-pagos td.pago-meses-operacion::before {
+        display: block;
+        margin-bottom: 7px;
+    }
+
+    #seccion-finanzas .mes-pago-operacion-linea {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 5px 8px;
+        white-space: normal;
+    }
+
+    #seccion-finanzas .mes-pago-operacion-linea > span:first-child {
+        flex: 0 1 auto;
+        min-width: 0;
+    }
+
+    #seccion-finanzas .mes-pago-operacion-linea > strong {
+        flex: 0 0 auto;
+        margin-left: auto;
+    }
+
+    #seccion-finanzas .mes-pago-operacion-linea .mes-ajuste-trigger {
+        width: auto;
+        min-width: 56px;
+        padding: 3px 8px;
+        font-size: 11px;
+        line-height: 1.25;
+    }
+
+    #seccion-finanzas .tabla-pagos td.pago-cantidad-operacion {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-top: 10px;
+        border-bottom: 0;
+    }
+
+    #seccion-finanzas .pago-cantidad-total {
+        font-size: 1rem;
+    }
+
+    #seccion-finanzas .btn-ver-mas-pagos {
+        width: min(100%, 360px);
+        min-height: 44px;
+    }
+}
+
+@media (max-width: 420px) {
+    #seccion-finanzas .finanzas-resumen {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.pago-folio-operacion {
+    color: #334155;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.pago-meses-operacion {
+    min-width: 220px;
+}
+
+.mes-pago-operacion + .mes-pago-operacion {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid #edf0f4;
+}
+
+.mes-pago-operacion-linea {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    color: #334155;
+    white-space: nowrap;
+}
+
+.mes-pago-operacion-linea > span:first-child {
+    min-width: 0;
+}
+
+.mes-pago-operacion-linea strong {
+    flex: 0 0 auto;
+    color: #1e293b;
+    white-space: nowrap;
+}
+
+.mes-ajuste-trigger {
+    flex: 0 0 auto;
+    padding: 1px 5px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.2;
+    width: 50px;
+}
+
+.mes-ajuste-trigger.bonificacion {
+    background: #ecfdf5;
+    color: #15803d;
+}
+
+.mes-ajuste-trigger.cargo {
+    background: #fff7ed;
+    color: #c2410c;
+}
+
+.mes-ajuste-trigger.mixto {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.mes-ajuste-trigger:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+}
+
+.pago-cantidad-operacion {
+    text-align: right !important;
+    white-space: nowrap;
+}
+
+.pago-cantidad-total {
+    color: #1e293b;
+    font-weight: 750;
+}
 .pago-monto-principal,
 .pago-tipo-principal {
     display: block;
 }
-.pago-ajuste-detalle {
-    display: block;
-    margin-top: 4px;
-    color: #1e8e3e;
-    font-size: 0.82rem;
-    font-weight: 700;
-    line-height: 1.25;
+.widget-ajuste-pago {
+    position: fixed;
+    z-index: 12000;
+    width: max-content;
+    min-width: 165px;
+    max-width: min(280px, calc(100vw - 20px));
+    padding: 10px 12px;
+    border: 1px solid #dbe5e1;
+    border-radius: 9px;
+    background: #fff;
+    color: #334155;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .18);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: auto;
+    transform: translateY(6px) scale(.98);
+    transition: opacity .18s ease, transform .18s ease, visibility .18s;
 }
 
-.pago-ajuste-detalle.cargo {
+.widget-ajuste-pago.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+}
+
+.widget-ajuste-pago-titulo {
+    display: block;
+    margin-bottom: 5px;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.widget-ajuste-pago-monto {
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.widget-ajuste-pago-monto.bonificacion {
+    color: #15803d;
+}
+
+.widget-ajuste-pago-monto.cargo {
     color: #c2410c;
 }
-.pago-ajuste-motivo {
-    display: block;
+
+.widget-ajuste-pago-motivo {
     margin-top: 4px;
-    color: #5f6b7a;
-    font-size: 0.78rem;
-    line-height: 1.3;
+    color: #64748b;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .widget-ajuste-pago {
+        transition: none;
+    }
 }
 
 /* Badges de la tabla */
@@ -4359,7 +4741,7 @@ td {
     .modal-caja {
         max-width: 705px; /* Hacemos la ventana m�s ancha */
     }
-
+    
     /* Mostramos los encabezados en rojo como en tu boceto */
     .encabezado-tabla {
         display: grid;
@@ -4370,12 +4752,54 @@ td {
         margin-bottom: 5px;
         text-align: left;
     }
+    .encabezado-tabla div:nth-child(5) {
+        text-align: right;
+    }
 
     /* Transformamos el item en una fila de tabla de 4 columnas */
     .item-pago {
         grid-template-columns: 1.2fr 1fr 1.5fr 1fr; /* Mismas columnas que el encabezado */
         grid-template-rows: auto;
         align-items: center; /* Centrado vertical */
+    }
+
+    .historial-pagos-con-folio .encabezado-tabla,
+    .historial-pagos-con-folio .item-operacion-pago {
+        grid-template-columns: minmax(82px, .9fr) minmax(92px, 1fr) minmax(95px, 1.1fr) minmax(190px, 2fr) minmax(100px, 1fr);
+        gap: 10px;
+    }
+
+    .historial-pagos-con-folio .encabezado-tabla {
+        align-items: center;
+    }
+
+    .historial-pagos-con-folio .item-operacion-pago {
+        grid-template-rows: auto;
+        padding: 10px 0;
+    }
+
+    .historial-pagos-con-folio .col-folio,
+    .historial-pagos-con-folio .col-fecha,
+    .historial-pagos-con-folio .col-mes,
+    .historial-pagos-con-folio .col-cobro,
+    .historial-pagos-con-folio .col-monto {
+        grid-row: auto;
+        min-width: 0;
+    }
+
+    .historial-pagos-con-folio .col-folio { grid-column: 1; }
+    .historial-pagos-con-folio .col-fecha { grid-column: 2; }
+    .historial-pagos-con-folio .col-cobro { grid-column: 3; }
+    .historial-pagos-con-folio .col-mes { grid-column: 4; }
+    .historial-pagos-con-folio .col-monto {
+        grid-column: 5;
+        display: block;
+        text-align: right;
+        font-size: 15px;
+    }
+
+    .historial-pagos-con-folio .label-movil {
+        display: none;
     }
 
     /* Ajustamos los estilos para que se vea plano y no apilado */
@@ -4753,6 +5177,8 @@ td {
 }
 
 @media (max-width: 979px) {
+    
+
     .operacion-identificacion {
         display: grid;
         grid-template-columns: minmax(0, 1fr) max-content 36px;
@@ -5315,6 +5741,7 @@ td {
 }
 
 @media (max-width: 640px) {
+    
     .modal-cobrador-header {
         padding: 16px;
     }
@@ -5514,7 +5941,10 @@ td {
     .cambio-paquete-controles {
         grid-template-columns: 1fr;
     }
-
+    .historial-pagos-con-folio .historial-mes-detalle {
+        margin-left: 30px;
+    }
+    
     .cambio-paquete-header {
         align-items: flex-start;
         flex-direction: column;

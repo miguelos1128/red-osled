@@ -1254,7 +1254,7 @@
                     <div class="finanzas-header" role="button" tabindex="0" onclick="toggleHeaderColapsable(event, 'seccion-finanzas')" onkeydown="manejarTeclaHeaderColapsable(event, 'seccion-finanzas')">
                         <h3>💰 Historial Financiero</h3>
                         <div class="seccion-header-acciones">
-                            <button class="btn-descarga-pdf" onclick="generarPDFEstadoCuenta()">
+                            <button type="button" id="btn-descarga-pdf-estado-cuenta" class="btn-descarga-pdf" onclick="generarPDFEstadoCuenta()">
                                 <i class="fas fa-file-pdf"></i> Descargar PDF
                             </button>
                             <button type="button" class="btn-colapsar-seccion" aria-label="Contraer historial financiero" aria-expanded="true" title="Contraer sección">
@@ -1289,17 +1289,20 @@
                             <table class="tabla-pagos">
                                 <thead>
                                     <tr>
+                                        <th>Folio</th>
                                         <th>Fecha</th>
-                                        <th>Mes pagado</th>
-                                        <th>Monto</th>
                                         <th>Cobrador</th>
-                                        <th>Tipo de Pago</th>
+                                        <th>Meses</th>
+                                        <th>Cantidad</th>
                                     </tr>
                                 </thead>
                                 <tbody id="detalle-tabla-pagos">
                                 
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="historial-pagos-paginacion">
+                            <button type="button" id="btn-ver-mas-pagos" class="btn-ver-mas-pagos" onclick="cargarMasPagosDetalle()" hidden>Ver más pagos</button>
                         </div>
                     </div>
                 </div>
@@ -1381,6 +1384,7 @@
         let suspensionServicioActual = null;
         let estadoCuentaDetalleActual = null;
         let historialPaquetesDetalleActual = [];
+        let historialPagosDetallePaginacion = null;
         let clienteDetalleOriginal = null;
         let clienteDetalleModoEdicion = false;
         let filtroLocalidadTodasSeleccionadoAntes = false;
@@ -1427,6 +1431,74 @@
         function urlEstadoCuentaCompleto(idCliente, origen = 'consulta_estado') {
             const query = crearQueryLog({ origen });
             return `${urlBase}/api/clientes/${encodeURIComponent(idCliente)}/estado-cuenta-completo${query ? `?${query}` : ''}`;
+        }
+
+        function urlHistorialPagosDetalle(idCliente, cursor = null, todos = false) {
+            const parametros = { origen: todos ? 'exportar_estado_cuenta' : 'detalle_historial_pagos' };
+            if (cursor !== null && cursor !== undefined) parametros.cursor = cursor;
+            if (todos) parametros.todos = '1';
+            const query = crearQueryLog(parametros);
+            return `${urlBase}/api/clientes/${encodeURIComponent(idCliente)}/historial-pagos-detalle${query ? `?${query}` : ''}`;
+        }
+
+        function iniciarHistorialPagosDetalle(idCliente) {
+            historialPagosDetallePaginacion = {
+                clienteId: idCliente,
+                cursor: null,
+                hasMore: true,
+                loading: false
+            };
+            renderizarHistorialPagosDetalle([], document.getElementById('detalle-tabla-pagos'), true);
+            return cargarMasPagosDetalle();
+        }
+
+        function limpiarHistorialPagosDetalle() {
+            historialPagosDetallePaginacion = null;
+            const tbodyPagos = document.getElementById('detalle-tabla-pagos');
+            const boton = document.getElementById('btn-ver-mas-pagos');
+            if (tbodyPagos) tbodyPagos.innerHTML = '';
+            if (boton) {
+                boton.hidden = true;
+                boton.disabled = false;
+                boton.textContent = 'Ver más pagos';
+            }
+        }
+
+        async function cargarMasPagosDetalle() {
+            const paginacion = historialPagosDetallePaginacion;
+            const boton = document.getElementById('btn-ver-mas-pagos');
+            const tbodyPagos = document.getElementById('detalle-tabla-pagos');
+            if (!paginacion || paginacion.loading || !paginacion.hasMore) return;
+
+            paginacion.loading = true;
+            boton.hidden = false;
+            boton.disabled = true;
+            boton.textContent = 'Cargando pagos...';
+
+            try {
+                const response = await fetch(urlHistorialPagosDetalle(paginacion.clienteId, paginacion.cursor));
+                if (!response.ok) throw new Error('No se pudo cargar el historial de pagos.');
+                const data = await response.json();
+                if (historialPagosDetallePaginacion !== paginacion) return;
+
+                renderizarHistorialPagosDetalle(data.pagos || [], tbodyPagos, paginacion.cursor === null);
+                paginacion.cursor = data.nextCursor || null;
+                paginacion.hasMore = Boolean(data.hasMore);
+                boton.hidden = !paginacion.hasMore;
+                boton.disabled = false;
+                boton.textContent = 'Ver más pagos';
+            } catch (error) {
+                console.error('Error al cargar más pagos:', error);
+                if (historialPagosDetallePaginacion === paginacion) {
+                    if (paginacion.cursor === null) {
+                        tbodyPagos.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px; color:#b91c1c;">No se pudo cargar el historial de pagos.</td></tr>';
+                    }
+                    boton.disabled = false;
+                    boton.textContent = 'Reintentar carga';
+                }
+            } finally {
+                paginacion.loading = false;
+            }
         }
 
         function notificarLogout(usuarioLogout) {
@@ -5015,13 +5087,28 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
         async function cargarHistorialPagosEnLista(clienteId, lista) {
             if (!lista) return;
 
+            lista.classList.add('historial-pagos-con-folio');
             lista.innerHTML = '<li style="text-align: center; padding: 20px;">Buscando historial...</li>';
 
             try {
                 const response = await fetch(`/api/clientes/${clienteId}/historial-pagos`);
                 const pagos = await response.json();
 
-                if (pagos.length === 0) {
+                const gruposPorOperacion = new Map();
+                pagos.forEach(pago => {
+                    const operacionId = parseInt(pago.operacion_pago_id, 10) || null;
+                    const pagoId = parseInt(pago.pago_id, 10) || null;
+                    const claveGrupo = operacionId ? `operacion-${operacionId}` : `pago-${pagoId}`;
+                    let grupo = gruposPorOperacion.get(claveGrupo);
+
+                    if (!grupo) {
+                        grupo = { ...pago, detalles: [] };
+                        gruposPorOperacion.set(claveGrupo, grupo);
+                    }
+                    grupo.detalles.push(pago);
+                });
+
+                if (gruposPorOperacion.size === 0) {
                     lista.innerHTML = '<li style="text-align: center; color: #666; padding: 20px;">Aún no hay pagos registrados.</li>';
                     return;
                 } 
@@ -5029,25 +5116,37 @@ Gracias por tu confianza y puntualidad en tus pagos ${emojiGracias}`;
                 // 1. Insertamos el Encabezado (Oculto en móvil, visible en Escritorio)
                 lista.innerHTML = `
                     <li class="encabezado-tabla">
-                        <div>Mes</div>
+                        <div>Folio</div>
                         <div>Fecha</div>
                         <div>Cobró</div>
+                        <div>Meses</div>
                         <div>Cantidad</div>
                     </li>
                 `;
                 
-                // 2. Dibujamos cada pago estructurado en columnas
-                pagos.forEach(pago => {
-                    const fecha = new Date(pago.fecha_pago).toLocaleDateString('es-MX');
-                    const montoFormateado = parseFloat(pago.monto).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                    const mesVisible = formatearMesPagadoVisible(pago.mes_pagado);
+                gruposPorOperacion.forEach(grupo => {
+                    const fechaOperacion = grupo.fecha_operacion || grupo.fecha_pago;
+                    const fecha = fechaOperacion && !Number.isNaN(new Date(fechaOperacion).getTime())
+                        ? new Date(fechaOperacion).toLocaleDateString('es-MX')
+                        : 'Fecha no disponible';
+                    const mesesHtml = grupo.detalles.map(detalle => {
+                        const mesVisible = escaparHtml(formatearMesPagadoVisible(detalle.mes_pagado));
+                        const montoMes = (parseFloat(detalle.monto) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        return `<div class="historial-mes-detalle"><span>${mesVisible}</span><strong>$${montoMes}</strong></div>`;
+                    }).join('');
+                    const totalGrupo = grupo.detalles.reduce((total, detalle) => total + (parseFloat(detalle.monto) || 0), 0);
+                    const montoFormateado = totalGrupo.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    const folio = grupo.operacion_folio
+                        ? escaparHtml(grupo.operacion_folio)
+                        : 'Sin folio';
                     const li = document.createElement('li');
-                    li.className = 'item-pago'; // <-- Clase clave para el CSS Grid
+                    li.className = 'item-pago item-operacion-pago';
                     
                     li.innerHTML = `
-                        <div class="col-mes"><span class="label-movil">Mes: </span>${escaparHtml(mesVisible)}</div>
+                        <div class="col-folio"><span class="label-movil">Folio: </span>${folio}</div>
                         <div class="col-fecha"><span class="label-movil">Fecha: </span>${fecha}</div>
-                        <div class="col-cobro"><span class="label-movil">Cobró: </span>${escaparHtml(pago.cobrador || 'Sistema')}</div>
+                        <div class="col-cobro"><span class="label-movil">Cobró: </span>${escaparHtml(grupo.cobrador || 'Sistema')}</div>
+                        <div class="col-mes"><span class="label-movil">Meses: </span><div class="historial-meses-lista">${mesesHtml}</div></div>
                         <div class="col-monto">$${montoFormateado}</div>
                     `;
                     lista.appendChild(li);
@@ -5878,8 +5977,14 @@ ${linkVelocidad}
  
         // Función para abrir el modal y cargar desde Node.js
         async function abrirDetallesCliente(idCliente) {
+            clienteDetalleActualId = idCliente;
+            window.datosActualesPDF = null;
+            limpiarHistorialPagosDetalle();
             // 1. Mostrar el Modal primero y poner un mensaje de carga
-            document.getElementById('modal-detalles-cliente').classList.remove('hidden');
+            const modalDetalles = document.getElementById('modal-detalles-cliente');
+            const contenidoModalDetalles = modalDetalles.querySelector('.modal-content');
+            if (contenidoModalDetalles) contenidoModalDetalles.scrollTop = 0;
+            modalDetalles.classList.remove('hidden');
             document.getElementById('detalle-nombre-cliente').textContent = "Cargando datos...";
 
             try {
@@ -5889,7 +5994,6 @@ ${linkVelocidad}
 
                 const dataCompleto = await respuestaEstadoCuenta.json();
                 const cliente = dataCompleto.cliente;
-                const pagos = dataCompleto.historial_pagos || [];
                 const historialPaquetes = dataCompleto.historial_paquetes || [];
                 const estadoCuenta = dataCompleto.estado_cuenta;
                 historialPaquetesDetalleActual = historialPaquetes;
@@ -5966,8 +6070,7 @@ ${linkVelocidad}
                 }
 
                 // --- INICIO FASE 2: FINANZAS ---
-                const tbodyPagos = document.getElementById('detalle-tabla-pagos');
-                renderizarHistorialPagosDetalle(pagos, tbodyPagos);
+                iniciarHistorialPagosDetalle(idCliente);
                 
                 let totalPagado = 0;
                 let totalPendiente = 0;
@@ -6019,7 +6122,7 @@ ${linkVelocidad}
                 // --- FIN FASE 2 ---
                      window.datosActualesPDF = {
                         cliente: cliente,
-                        pagos: pagos,
+                        clienteId: idCliente,
                         totalPagado: totalPagadoHistoricoNume,
                         adeudo: adeudoPendiente
                     };  
@@ -6450,38 +6553,165 @@ ${linkVelocidad}
             };
         }
 
-        function renderizarHistorialPagosDetalle(pagos, tbodyPagos) {
-            tbodyPagos.innerHTML = '';
+        let widgetAjustePagoActivo = null;
+        let botonAjustePagoActivo = null;
+        let temporizadorWidgetAjustePago = null;
 
-            if (pagos.length === 0) {
-                tbodyPagos.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px; color:#7f8c8d;">No hay historial de pagos registrados para este cliente.</td></tr>';
+        function ocultarWidgetAjustePago() {
+            clearTimeout(temporizadorWidgetAjustePago);
+            temporizadorWidgetAjustePago = null;
+            if (botonAjustePagoActivo) botonAjustePagoActivo.setAttribute('aria-expanded', 'false');
+
+            const widget = widgetAjustePagoActivo;
+            widgetAjustePagoActivo = null;
+            botonAjustePagoActivo = null;
+            if (!widget) return;
+
+            widget.classList.remove('visible');
+            setTimeout(() => widget.remove(), 200);
+        }
+
+        function programarCierreWidgetAjustePago() {
+            clearTimeout(temporizadorWidgetAjustePago);
+            temporizadorWidgetAjustePago = setTimeout(ocultarWidgetAjustePago, 2000);
+        }
+
+        function mostrarWidgetAjustePago(boton, ajuste, mantenerAbiertoConMouse = false) {
+            ocultarWidgetAjustePago();
+
+            const widget = document.createElement('div');
+            widget.className = 'widget-ajuste-pago';
+            widget.setAttribute('role', 'tooltip');
+            widget.addEventListener('mouseenter', () => clearTimeout(temporizadorWidgetAjustePago));
+            widget.addEventListener('mouseleave', programarCierreWidgetAjustePago);
+
+            const titulo = document.createElement('strong');
+            titulo.className = 'widget-ajuste-pago-titulo';
+            titulo.textContent = ajuste.monto > 0 && ajuste.montoCargo > 0
+                ? 'Bonificación y cargo'
+                : ajuste.monto > 0 ? 'Bonificación' : 'Cargo';
+            widget.appendChild(titulo);
+
+            if (ajuste.monto > 0) {
+                const bonificacion = document.createElement('div');
+                bonificacion.className = 'widget-ajuste-pago-monto bonificacion';
+                bonificacion.textContent = `+$${ajuste.montoFormateado} bonificación`;
+                widget.appendChild(bonificacion);
+            }
+            if (ajuste.montoCargo > 0) {
+                const cargo = document.createElement('div');
+                cargo.className = 'widget-ajuste-pago-monto cargo';
+                cargo.textContent = `+$${ajuste.montoCargoFormateado} cargo`;
+                widget.appendChild(cargo);
+            }
+
+            const motivo = document.createElement('div');
+            motivo.className = 'widget-ajuste-pago-motivo';
+            motivo.textContent = ajuste.descripcion;
+            widget.appendChild(motivo);
+
+            document.body.appendChild(widget);
+            const rect = boton.getBoundingClientRect();
+            const margen = 10;
+            const left = Math.max(margen, Math.min(
+                window.innerWidth - widget.offsetWidth - margen,
+                rect.left + (rect.width - widget.offsetWidth) / 2
+            ));
+            let top = rect.top - widget.offsetHeight - 8;
+            if (top < margen) top = rect.bottom + 8;
+            top = Math.max(margen, Math.min(window.innerHeight - widget.offsetHeight - margen, top));
+            widget.style.left = `${left}px`;
+            widget.style.top = `${top}px`;
+
+            widgetAjustePagoActivo = widget;
+            botonAjustePagoActivo = boton;
+            boton.setAttribute('aria-expanded', 'true');
+            requestAnimationFrame(() => widget.classList.add('visible'));
+            if (!mantenerAbiertoConMouse) programarCierreWidgetAjustePago();
+        }
+
+        function renderizarHistorialPagosDetalle(pagos, tbodyPagos, reemplazar = true) {
+            if (reemplazar) tbodyPagos.innerHTML = '';
+
+            if (!Array.isArray(pagos) || pagos.length === 0) {
+                if (reemplazar) {
+                    tbodyPagos.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px; color:#7f8c8d;">No hay historial de pagos registrados para este cliente.</td></tr>';
+                }
                 return;
             }
 
+            const gruposPorOperacion = new Map();
             pagos.forEach(pago => {
-                const monto = parseFloat(pago.monto) || 0;
-                const montoFormateado = monto.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                const ajuste = obtenerDetalleAjustePago(pago);
-                const mesVisible = formatearMesPagadoVisible(pago.mes_pagado);
-                const ajusteMontoHtml = ajuste
-                    ? [
-                        ajuste.monto > 0 ? `<span class="pago-ajuste-detalle">+ $${ajuste.montoFormateado} bonificacion</span>` : '',
-                        ajuste.montoCargo > 0 ? `<span class="pago-ajuste-detalle cargo">+ $${ajuste.montoCargoFormateado} cargo</span>` : ''
-                    ].join('')
-                    : '';
-                const ajusteMotivoHtml = ajuste
-                    ? `<span class="pago-ajuste-motivo">${escaparHtml(ajuste.descripcion)}</span>`
-                    : '';
-                const fechaObj = new Date(pago.fecha_pago).toLocaleDateString('es-MX');
-                const tr = document.createElement('tr');
+                const operacionId = parseInt(pago.operacion_pago_id, 10) || null;
+                const claveGrupo = operacionId ? `operacion-${operacionId}` : `pago-${pago.id}`;
+                let grupo = gruposPorOperacion.get(claveGrupo);
+                if (!grupo) {
+                    grupo = { ...pago, detalles: [] };
+                    gruposPorOperacion.set(claveGrupo, grupo);
+                }
+                grupo.detalles.push(pago);
+            });
 
+            gruposPorOperacion.forEach(grupo => {
+                const fechaPago = grupo.operacion_fecha_pago || grupo.fecha_pago;
+                const fecha = fechaPago && !Number.isNaN(new Date(fechaPago).getTime())
+                    ? new Date(fechaPago).toLocaleDateString('es-MX')
+                    : 'Fecha no disponible';
+                const totalOperacion = grupo.detalles.reduce((total, pago) => total + (parseFloat(pago.monto) || 0), 0);
+                const totalFormateado = totalOperacion.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const ajustesMes = [];
+                const mesesHtml = grupo.detalles.map(pago => {
+                    const monto = (parseFloat(pago.monto) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                    const ajuste = obtenerDetalleAjustePago(pago);
+                    const ajusteIndex = ajustesMes.length;
+                    if (ajuste) ajustesMes.push(ajuste);
+                    const esAjusteVisible = Boolean(ajuste);
+                    const tipoAjuste = ajuste?.monto > 0 && ajuste?.montoCargo > 0
+                        ? 'Ajuste'
+                        : ajuste?.monto > 0 ? 'Bonif.' : 'Cargo';
+                    const claseAjuste = ajuste?.monto > 0 && ajuste?.montoCargo > 0
+                        ? 'mixto'
+                        : ajuste?.monto > 0 ? 'bonificacion' : 'cargo';
+                    const botonAjuste = esAjusteVisible
+                        ? `<button type="button" class="mes-ajuste-trigger ${claseAjuste}" data-ajuste-index="${ajusteIndex}" aria-label="Ver detalle de ${tipoAjuste.toLowerCase()}" aria-haspopup="true" aria-expanded="false">${tipoAjuste}</button>`
+                        : '';
+
+                    return `
+                        <div class="mes-pago-operacion">
+                            <div class="mes-pago-operacion-linea">
+                                <span>${escaparHtml(formatearMesPagadoVisible(pago.mes_pagado))}</span>
+                                ${botonAjuste}
+                                <strong>$${monto}</strong>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                const tr = document.createElement('tr');
                 tr.innerHTML = `
-                    <td>${escaparHtml(fechaObj)}</td>
-                    <td><b>${escaparHtml(mesVisible)}</b></td>
-                    <td><span class="pago-monto-principal">$${montoFormateado}</span>${ajusteMontoHtml}</td>
-                    <td>${escaparHtml(pago.cobrador_nombre || 'Desconocido')}</td>
-                    <td><span class="pago-tipo-principal">${escaparHtml(pago.tipo_pago || '-')}</span>${ajusteMotivoHtml}</td>
+                    <td class="pago-folio-operacion">${grupo.operacion_folio ? escaparHtml(grupo.operacion_folio) : 'Sin folio'}</td>
+                    <td>${escaparHtml(fecha)}</td>
+                    <td>${escaparHtml(grupo.cobrador_nombre || 'Desconocido')}</td>
+                    <td class="pago-meses-operacion">${mesesHtml}</td>
+                    <td class="pago-cantidad-operacion"></td>
                 `;
+                const celdaCantidad = tr.querySelector('.pago-cantidad-operacion');
+                celdaCantidad.innerHTML = `<strong class="pago-cantidad-total">$${totalFormateado}</strong>`;
+                tr.querySelectorAll('.mes-ajuste-trigger').forEach(boton => {
+                    const ajuste = ajustesMes[parseInt(boton.dataset.ajusteIndex, 10)];
+                    boton.addEventListener('mouseenter', () => {
+                        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+                            mostrarWidgetAjustePago(boton, ajuste, true);
+                        }
+                    });
+                    boton.addEventListener('mouseleave', () => {
+                        if (botonAjustePagoActivo === boton) programarCierreWidgetAjustePago();
+                    });
+                    boton.addEventListener('click', event => {
+                        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches && event.detail > 0) return;
+                        mostrarWidgetAjustePago(boton, ajuste);
+                    });
+                });
                 tbodyPagos.appendChild(tr);
             });
         }
@@ -7089,11 +7319,16 @@ ${linkVelocidad}
         // Función para abrir el modal y cargar desde Node.js
         async function abrirDetallesCliente(idCliente) {
             clienteDetalleActualId = idCliente;
+            window.datosActualesPDF = null;
+            limpiarHistorialPagosDetalle();
             clienteSeleccionado = null;
             clienteDetalleOriginal = null;
             actualizarModoEdicionClienteDetalle(false);
             // 1. Mostrar el Modal primero y poner un mensaje de carga
-            document.getElementById('modal-detalles-cliente').classList.remove('hidden');
+            const modalDetalles = document.getElementById('modal-detalles-cliente');
+            const contenidoModalDetalles = modalDetalles.querySelector('.modal-content');
+            if (contenidoModalDetalles) contenidoModalDetalles.scrollTop = 0;
+            modalDetalles.classList.remove('hidden');
             restaurarSeccionesDetalleAbiertas();
             document.getElementById('detalle-nombre-cliente').textContent = "Cargando datos...";
 
@@ -7104,7 +7339,6 @@ ${linkVelocidad}
 
                 const dataCompleto = await respuestaEstadoCuenta.json();
                 const cliente = dataCompleto.cliente;
-                const pagos = dataCompleto.historial_pagos || [];
                 const bitacoraServicio = dataCompleto.bitacora_servicio || [];
                 const historialPaquetes = dataCompleto.historial_paquetes || [];
                 const estadoCuenta = dataCompleto.estado_cuenta;
@@ -7191,11 +7425,8 @@ ${linkVelocidad}
                 renderizarBitacoraServicio(bitacoraServicio);
                 await cargarHistorialCambiosAdminCliente(idCliente);
 
-                // Dejamos un mensaje oculto en la consola para saber que los pagos llegaron bien
-                console.log("¡Éxito! Pagos listos para la fase 2: ", pagos);
                 // --- INICIO FASE 2: FINANZAS ---
-                const tbodyPagos = document.getElementById('detalle-tabla-pagos');
-                renderizarHistorialPagosDetalle(pagos, tbodyPagos);
+                iniciarHistorialPagosDetalle(idCliente);
                 
                 let totalPagado = 0;
                 let totalPendiente = 0;
@@ -7252,7 +7483,7 @@ ${linkVelocidad}
                 // --- FIN FASE 2 ---
                      window.datosActualesPDF = {
                         cliente: cliente,
-                        pagos: pagos,
+                        clienteId: idCliente,
                         totalPagado: totalPagadoHistoricoNume,
                         adeudo: adeudoPendiente
                     };  
@@ -7264,17 +7495,42 @@ ${linkVelocidad}
                    
         }
         
-        function generarPDFEstadoCuenta() {
+        async function generarPDFEstadoCuenta() {
             // 1. Verificamos que tengamos datos cargados
             if (!window.datosActualesPDF) {
                 alert("Aún no se han cargado los datos del cliente.");
                 return;
             }
 
+            const datosPDF = window.datosActualesPDF;
+            const botonPDF = document.getElementById('btn-descarga-pdf-estado-cuenta');
+            let pagos = [];
+            if (botonPDF) {
+                botonPDF.disabled = true;
+                botonPDF.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Preparando PDF...';
+            }
+
+            try {
+                const clienteId = datosPDF.clienteId || datosPDF.cliente?.id;
+                const respuestaPagos = await fetch(urlHistorialPagosDetalle(clienteId, null, true));
+                if (!respuestaPagos.ok) throw new Error('No se pudo cargar el historial completo para el PDF.');
+                const historialCompleto = await respuestaPagos.json();
+                pagos = historialCompleto.pagos || [];
+            } catch (error) {
+                console.error('Error cargando el historial completo para el PDF:', error);
+                alert('No se pudo cargar el historial completo. Intenta descargar el PDF nuevamente.');
+                return;
+            } finally {
+                if (botonPDF) {
+                    botonPDF.disabled = false;
+                    botonPDF.innerHTML = '<i class="fas fa-file-pdf"></i> Descargar PDF';
+                }
+            }
+
             // 2. Extraemos las herramientas y los datos
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF();
-            const { cliente, pagos, totalPagado, adeudo } = window.datosActualesPDF;
+            const { cliente, totalPagado, adeudo } = datosPDF;
 
             // 3. Diseño del Encabezado
             doc.setFontSize(22);
@@ -7369,10 +7625,15 @@ ${linkVelocidad}
 
         // Función para cerrar el modal
         function cerrarModalDetalles() {
+            limpiarHistorialPagosDetalle();
+            window.datosActualesPDF = null;
             clienteDetalleModoEdicion = false;
             clienteDetalleOriginal = null;
             actualizarModoEdicionClienteDetalle(false);
-            document.getElementById('modal-detalles-cliente').classList.add('hidden');
+            const modalDetalles = document.getElementById('modal-detalles-cliente');
+            const contenidoModalDetalles = modalDetalles.querySelector('.modal-content');
+            if (contenidoModalDetalles) contenidoModalDetalles.scrollTop = 0;
+            modalDetalles.classList.add('hidden');
         }
 
 

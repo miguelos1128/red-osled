@@ -1664,20 +1664,51 @@ app.get('/api/clientes/:id/ficha-tecnica', async (req, res) => {
 app.get('/api/clientes/:id/historial-pagos', async (req, res) => {
     const clienteId = req.params.id;
 
-    
-    // Hacemos un JOIN con 'usuarios' para obtener el nombre de quien cobró
     const query = `
-        SELECT p.fecha_pago, p.mes_pagado, p.monto, u.nombre AS cobrador 
+        SELECT
+            p.id AS pago_id,
+            p.fecha_pago,
+            p.mes_pagado,
+            p.monto,
+            p.operacion_pago_id,
+            op.folio AS operacion_folio,
+            COALESCE(op.fecha_pago, p.fecha_pago) AS fecha_operacion,
+            u.nombre AS cobrador
         FROM pagos p
-        LEFT JOIN usuarios u ON p.usuario_id = u.id
+        LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
+        LEFT JOIN usuarios u ON u.id = p.usuario_id
+        INNER JOIN (
+            SELECT recientes.grupo_clave
+            FROM (
+                SELECT
+                    CASE
+                        WHEN p_reciente.operacion_pago_id IS NULL
+                            THEN CONCAT('pago:', p_reciente.id)
+                        ELSE CONCAT('operacion:', p_reciente.operacion_pago_id)
+                    END AS grupo_clave,
+                    MAX(COALESCE(op_reciente.fecha_pago, p_reciente.fecha_pago)) AS fecha_orden,
+                    MAX(p_reciente.id) AS ultimo_pago_id
+                FROM pagos p_reciente
+                LEFT JOIN operaciones_pago op_reciente
+                    ON op_reciente.id = p_reciente.operacion_pago_id
+                WHERE p_reciente.cliente_id = ?
+                  AND p_reciente.estado_corte < 3
+                GROUP BY grupo_clave
+                ORDER BY fecha_orden DESC, ultimo_pago_id DESC
+                LIMIT 6
+            ) AS recientes
+        ) AS grupos_recientes
+            ON grupos_recientes.grupo_clave = CASE
+                WHEN p.operacion_pago_id IS NULL THEN CONCAT('pago:', p.id)
+                ELSE CONCAT('operacion:', p.operacion_pago_id)
+            END
         WHERE p.cliente_id = ?
-        and estado_corte < 3
-        ORDER BY p.id DESC
-        LIMIT 6
+          AND p.estado_corte < 3
+        ORDER BY COALESCE(op.fecha_pago, p.fecha_pago) DESC, p.id DESC
     `;
 
     try {
-        const [pagos] = await db.query(query, [clienteId]);
+        const [pagos] = await db.query(query, [clienteId, clienteId]);
         res.json(pagos);
     } catch (error) {
         console.error("Error al obtener historial de pagos:", error);
@@ -2807,12 +2838,15 @@ app.get('/api/clientes/:id/estado-cuenta-completo', async (req, res) => {
 
         const [pagos] = await db.query(
             `SELECT p.*, u.nombre AS cobrador_nombre,
+                    op.folio AS operacion_folio,
+                    COALESCE(op.fecha_pago, p.fecha_pago) AS operacion_fecha_pago,
                     COALESCE(aj.monto_ajuste_aplicado, 0) AS monto_ajuste_aplicado,
                     COALESCE(aj.monto_cargo_aplicado, 0) AS monto_cargo_aplicado,
                     aj.tipos_ajuste,
                     aj.dias_compensados_ajuste,
                     aj.observaciones_ajuste
              FROM pagos p
+             LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
              LEFT JOIN usuarios u ON p.usuario_id = u.id
              LEFT JOIN (
                 SELECT a.pago_id,
@@ -2852,7 +2886,6 @@ app.get('/api/clientes/:id/estado-cuenta-completo', async (req, res) => {
 
         res.json({
             cliente: clienteRows[0],
-            historial_pagos: pagos,
             historial_paquetes: historialPaquetes,
             bitacora_servicio: bitacora,
             estado_cuenta: estadoCuenta
@@ -2865,6 +2898,108 @@ app.get('/api/clientes/:id/estado-cuenta-completo', async (req, res) => {
             ip: obtenerIpCliente(req)
         });
         res.status(500).json({ error: 'Error al calcular estado de cuenta del cliente' });
+    }
+});
+
+app.get('/api/clientes/:id/historial-pagos-detalle', async (req, res) => {
+    const clienteId = req.params.id;
+    const cursor = req.query.cursor === undefined ? null : Number(req.query.cursor);
+    const todos = req.query.todos === '1';
+
+    if (!todos && cursor !== null && (!Number.isSafeInteger(cursor) || cursor <= 0)) {
+        return res.status(400).json({ error: 'Cursor de historial inválido.' });
+    }
+
+    try {
+        let queryGrupos = `
+            SELECT p.operacion_pago_id,
+                   CASE WHEN p.operacion_pago_id IS NULL THEN p.id ELSE NULL END AS pago_sin_operacion_id,
+                   MAX(p.id) AS cursor_id
+            FROM pagos p
+            WHERE p.cliente_id = ? AND p.estado_corte < 3
+            GROUP BY p.operacion_pago_id, pago_sin_operacion_id`;
+        const parametrosGrupos = [clienteId];
+
+        if (!todos && cursor !== null) {
+            queryGrupos += ' HAVING MAX(p.id) < ?';
+            parametrosGrupos.push(cursor);
+        }
+
+        queryGrupos += ' ORDER BY cursor_id DESC';
+        if (!todos) queryGrupos += ' LIMIT 11';
+
+        const [gruposEncontrados] = await db.query(queryGrupos, parametrosGrupos);
+        const hayMas = !todos && gruposEncontrados.length > 10;
+        const grupos = todos ? gruposEncontrados : gruposEncontrados.slice(0, 10);
+
+        if (grupos.length === 0) {
+            return res.json({ pagos: [], hasMore: false, nextCursor: null });
+        }
+
+        const operacionIds = grupos.map(grupo => Number(grupo.operacion_pago_id)).filter(id => id > 0);
+        const pagosSinOperacionIds = grupos
+            .map(grupo => Number(grupo.pago_sin_operacion_id))
+            .filter(id => id > 0);
+        const condicionesGrupos = [];
+        const parametrosPagos = [clienteId];
+
+        if (operacionIds.length) {
+            condicionesGrupos.push(`p.operacion_pago_id IN (${operacionIds.map(() => '?').join(',')})`);
+            parametrosPagos.push(...operacionIds);
+        }
+        if (pagosSinOperacionIds.length) {
+            condicionesGrupos.push(`p.id IN (${pagosSinOperacionIds.map(() => '?').join(',')})`);
+            parametrosPagos.push(...pagosSinOperacionIds);
+        }
+
+        const columnaObservaciones = await obtenerColumnaObservacionesBitacora(db);
+        const selectObservacionesAjuste = columnaObservaciones
+            ? `GROUP_CONCAT(NULLIF(TRIM(b.${escaparIdentificadorMysql(columnaObservaciones)}), '') ORDER BY b.fecha_inicio, b.id SEPARATOR ' | ') AS observaciones_ajuste`
+            : 'NULL AS observaciones_ajuste';
+
+        const [pagos] = await db.query(
+            `SELECT p.*, u.nombre AS cobrador_nombre,
+                    op.folio AS operacion_folio,
+                    COALESCE(op.fecha_pago, p.fecha_pago) AS operacion_fecha_pago,
+                    COALESCE(aj.monto_ajuste_aplicado, 0) AS monto_ajuste_aplicado,
+                    COALESCE(aj.monto_cargo_aplicado, 0) AS monto_cargo_aplicado,
+                    aj.tipos_ajuste,
+                    aj.dias_compensados_ajuste,
+                    aj.observaciones_ajuste
+             FROM pagos p
+             LEFT JOIN operaciones_pago op ON op.id = p.operacion_pago_id
+             LEFT JOIN usuarios u ON p.usuario_id = u.id
+             LEFT JOIN (
+                SELECT a.pago_id,
+                       SUM(CASE WHEN b.monto_ajuste > 0 THEN a.monto_aplicado ELSE 0 END) AS monto_ajuste_aplicado,
+                       SUM(CASE WHEN b.monto_ajuste < 0 THEN a.monto_aplicado ELSE 0 END) AS monto_cargo_aplicado,
+                       GROUP_CONCAT(b.tipo_evento ORDER BY b.fecha_inicio, b.id SEPARATOR ',') AS tipos_ajuste,
+                       GROUP_CONCAT(b.dias_compensados ORDER BY b.fecha_inicio, b.id SEPARATOR ',') AS dias_compensados_ajuste,
+                       ${selectObservacionesAjuste}
+                FROM aplicaciones_ajustes_servicio a
+                JOIN bitacora_servicio b ON b.id = a.bitacora_id
+                WHERE a.cliente_id = ? AND a.pago_id IS NOT NULL
+                GROUP BY a.pago_id
+             ) aj ON aj.pago_id = p.id
+             WHERE p.cliente_id = ? AND p.estado_corte < 3
+               AND (${condicionesGrupos.join(' OR ')})
+             ORDER BY p.id DESC`,
+            [clienteId, ...parametrosPagos]
+        );
+
+        res.json({
+            pagos,
+            hasMore: hayMas,
+            nextCursor: grupos.length ? Number(grupos[grupos.length - 1].cursor_id) : null
+        });
+    } catch (error) {
+        registrarError('HISTORIAL_PAGOS_DETALLE_ERROR', error, {
+            cliente_id: clienteId,
+            cursor,
+            todos,
+            ip: obtenerIpCliente(req)
+        });
+        res.status(500).json({ error: 'Error al cargar el historial de pagos.' });
     }
 });
 

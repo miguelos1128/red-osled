@@ -4352,7 +4352,6 @@ app.post('/api/procesar-corte', async (req, res) => {
         );
         
         if (admins.length === 0) {
-            connection.release();
             return res.status(401).json({ error: "Credenciales de administrador incorrectas." });
         }
         const adminId = admins[0].id;

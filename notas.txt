@@ -73,7 +73,7 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
 
 --- ERRORES QUE PUEDEN DESCUADRAR EL DINERO ---
 
-[ ] 4. Corte de caja: con clave de administrador incorrecta la conexion se libera
+[x] 4. Corte de caja: con clave de administrador incorrecta la conexion se libera
        dos veces y dos cobros pueden mezclarse.
        Donde: /api/procesar-corte, quitar el connection.release() que esta antes
        del error 401 (el finally ya la libera).

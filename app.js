@@ -3978,7 +3978,7 @@ app.get('/api/corte-caja/:usuarioId', async (req, res) => {
     try {
         // 1. Rescatamos el Saldo Inicial (Monto retenido del último corte cerrado)
         const [ultimoCorte] = await db.query(
-            'SELECT monto_retenido, monto_entregado FROM cortes_caja WHERE usuario_id = ? ORDER BY id DESC LIMIT 1',
+            'SELECT id, monto_retenido, monto_entregado FROM cortes_caja WHERE usuario_id = ? ORDER BY id DESC LIMIT 1',
             [usuarioId]
         );
         const saldoInicial = ultimoCorte.length > 0 ? parseFloat(ultimoCorte[0].monto_retenido) : 0.00;
@@ -4047,7 +4047,8 @@ app.get('/api/corte-caja/:usuarioId', async (req, res) => {
                 total_gastos: totalGastos,
                 total_neto: totalCajaFisica, // Total en billetes y monedas que debe haber
                 total_cobros: totalCobrosNum,
-                monto_entregado: montoEntregado
+                monto_entregado: montoEntregado,
+                ultimo_corte_id: ultimoCorte.length > 0 ? ultimoCorte[0].id : 0 // La pantalla lo devuelve al hacer el corte
             },
             detalles: detalles,
             gastos: gastos,
@@ -4340,14 +4341,30 @@ app.post('/api/cancelar-gasto/:id', async (req, res) => {
 // 2. Ruta para AUTORIZAR y procesar el corte
 app.post('/api/procesar-corte', async (req, res) => {
     // AHORA RECIBIMOS EL MONTO ENTREGADO DESDE EL FRONTEND
-    const { usuarioId, adminUser, adminPassword, montoEntregado } = req.body;
-    
+    const { usuarioId, adminUser, adminPassword, montoEntregado, totalMostrado, ultimoCorteId } = req.body;
+
+    // Trabajamos en centavos para comparar dinero sin errores de decimales
+    const aCentavos = (valor) => {
+        if (valor === null || valor === undefined || String(valor).trim() === '') return NaN;
+        return Math.round(Number(valor) * 100);
+    };
+    const entregadoCentavos = aCentavos(montoEntregado);
+    const mostradoCentavos = aCentavos(totalMostrado);
+    const corteMostradoId = Number(ultimoCorteId ?? NaN);
+
+    if (!Number.isSafeInteger(entregadoCentavos) || entregadoCentavos <= 0) {
+        return res.status(400).json({ error: "El monto a entregar debe ser mayor a cero." });
+    }
+    if (!Number.isSafeInteger(mostradoCentavos) || !Number.isSafeInteger(corteMostradoId)) {
+        return res.status(400).json({ error: "La pantalla está desactualizada. Recárgala (F5) y vuelve a intentar." });
+    }
+
     const connection = await db.getConnection();
 
     try {
         // A) Validamos al administrador
         const [admins] = await connection.query(
-            'SELECT id FROM usuarios WHERE correo = ? AND password = ? AND rol_id = "2"', 
+            'SELECT id FROM usuarios WHERE correo = ? AND password = ? AND rol_id = "2" AND activo = 1', 
             [adminUser, adminPassword]
         );
         
@@ -4365,7 +4382,7 @@ app.post('/api/procesar-corte', async (req, res) => {
 
         // C) 1. Rescatamos el Saldo Inicial (Lo que quedó en la caja en el último corte)
         const [resSaldo] = await connection.query(
-            'SELECT monto_retenido FROM cortes_caja WHERE usuario_id = ? ORDER BY id DESC LIMIT 1',
+            'SELECT id, monto_retenido FROM cortes_caja WHERE usuario_id = ? ORDER BY id DESC LIMIT 1',
             [usuarioId]
         );
         const saldoInicial = resSaldo.length > 0 ? parseFloat(resSaldo[0].monto_retenido) : 0.00;
@@ -4405,8 +4422,22 @@ app.post('/api/procesar-corte', async (req, res) => {
 
         // D) LA FÓRMULA MATEMÁTICA MAESTRA
         const totalCajaFisica = saldoInicial + totalCobrado + totalIngresos - totalGastos;
-        const entregado = parseFloat(montoEntregado) || 0;
-        const retenido = totalCajaFisica - entregado; // Lo que se queda en el cajón
+        const cajaCentavos = Math.round(totalCajaFisica * 100);
+        const corteActualId = resSaldo.length > 0 ? resSaldo[0].id : 0;
+
+        // La caja debe seguir igual que en la pantalla. Esto también evita que un
+        // doble clic registre dos entregas: el segundo ya no coincide con el último corte.
+        if (corteActualId !== corteMostradoId || cajaCentavos !== mostradoCentavos) {
+            await connection.rollback();
+            return res.status(409).json({ error: "La caja cambió desde que abriste el corte. Revisa el nuevo total y vuelve a intentar.", caja_cambio: true });
+        }
+        if (entregadoCentavos > cajaCentavos) {
+            await connection.rollback();
+            return res.status(400).json({ error: `El monto a entregar excede el total en caja ($${(cajaCentavos / 100).toFixed(2)}).` });
+        }
+
+        const entregado = entregadoCentavos / 100;
+        const retenido = (cajaCentavos - entregadoCentavos) / 100; // Lo que se queda en el cajón
 
         // E) Creamos el registro Maestro del Corte con los nuevos campos
         const [insertCorte] = await connection.query(

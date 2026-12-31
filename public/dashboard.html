@@ -8058,8 +8058,9 @@ ${linkVelocidad}
                             // Asignamos la clase de cancelado si corresponde (asumiendo que 'gasto-cancelado' aplica estilos como line-through y opacidad)
                             const claseIngreso = estado === estadoCancelado ? ' gasto-cancelado' : '';
                             
-                            // El botón solo se muestra si el estado es activo (0 si es corte actual) y no es supervisión
-                            const botonIngreso = (estado === estadoActivo && !esSupervision)
+                            // El botón solo se muestra si el estado es activo (0 si es corte actual), no es supervisión
+                            // y no es la recepción automática de un corte (esa no se puede cancelar)
+                            const botonIngreso = (estado === estadoActivo && !esSupervision && !Number(ing.es_recepcion_corte))
                                 ? `<button onclick="cancelarIngresoExtra(${ing.id})" class="btn-eliminar-pago" title="Cancelar ingreso extra">×</button>` 
                                 : '';
 
@@ -8359,11 +8360,20 @@ ${linkVelocidad}
         async function cancelarIngresoExtra(id) {
             if (!confirm("¿Seguro que deseas cancelar este ingreso extra?")) return;
             try {
-                const res = await fetch(`/api/cancelar-ingreso-extra/${id}`, { method: 'POST' });
+                const res = await fetch(`/api/cancelar-ingreso-extra/${id}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ usuarioId: idCobrador })
+                });
                 const data = await res.json();
-                if (data.success) cargarWidgetCorte();
+                if (data.success) {
+                    cargarWidgetCorte();
+                } else {
+                    alert("Error al cancelar ingreso: " + data.error);
+                }
             } catch (error) {
                 console.error(error);
+                alert("No se pudo conectar con el servidor.");
             }
         }
 

@@ -85,7 +85,7 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
 [x] 6. Corte de caja: validar en el servidor el monto entregado (que no sea
        negativo ni mayor a lo que hay en caja) y que el administrador este activo.
 
-[ ] 7. Ingresos extra: no permitir cancelar los que ya estan en un corte cerrado
+[x] 7. Ingresos extra: no permitir cancelar los que ya estan en un corte cerrado
        ni los de otro usuario, y validar en el servidor que el monto sea mayor a 0.
        Donde: /api/cancelar-ingreso-extra y /api/ingreso-extra.
 

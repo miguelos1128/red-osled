@@ -82,7 +82,7 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
        cerrado sin sumarse en el total.
        Donde: /api/procesar-corte, bloquear los registros antes de sumarlos.
 
-[ ] 6. Corte de caja: validar en el servidor el monto entregado (que no sea
+[x] 6. Corte de caja: validar en el servidor el monto entregado (que no sea
        negativo ni mayor a lo que hay en caja) y que el administrador este activo.
 
 [ ] 7. Ingresos extra: no permitir cancelar los que ya estan en un corte cerrado

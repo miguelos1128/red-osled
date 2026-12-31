@@ -883,7 +883,7 @@
             
             <div class="modal-admin-botones">
                 <button class="button btn-canccelar-admin" onclick="document.getElementById('modal-admin').classList.add('hidden')">Cancelar</button>
-                <button class="button btn-autorizar-admin" onclick="ejecutarCorteFinal()">Autorizar y Generar PDF</button>
+                <button id="btn-autorizar-corte" class="button btn-autorizar-admin" onclick="ejecutarCorteFinal()">Autorizar y Generar PDF</button>
             </div>
         </div>
     </div>
@@ -7687,6 +7687,8 @@ ${linkVelocidad}
         // ========================================================
         // PRECARGA DE CONTENEDOR DE CORTE EN EL DASHBOARD
         // ========================================================
+        let cajaMostrada = null; // Total y último corte que se ven en pantalla
+
         async function CargarWidgetCorteDashboard() {
             // Verificamos que tengamos el ID del cobrador logueado en tu variable global
             if (typeof idCobrador === 'undefined' || !idCobrador) {
@@ -7712,6 +7714,8 @@ ${linkVelocidad}
 
                     // 1. Inyectamos los datos del Bloque Principal
                     document.getElementById('lbl-caja-total').innerText = fmt(r.total_neto);
+                    // Guardamos lo que se muestra para que el servidor confirme que la caja no cambió
+                    cajaMostrada = { total: r.total_neto, ultimoCorteId: r.ultimo_corte_id };
                     document.getElementById('lbl-caja-cobros').innerText = r.total_cobros;
                     
                     // 2. Inyectamos los datos del Micro Desglose Rápido
@@ -7748,6 +7752,8 @@ ${linkVelocidad}
                 if (!esSupervision) {
                     document.getElementById('lbl-caja-total').innerText = parseFloat(data.resumen.total_neto || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                     document.getElementById('lbl-caja-cobros').innerText = data.resumen.total_cobros || 0;
+                    // Guardamos lo que se muestra para que el servidor confirme que la caja no cambió
+                    cajaMostrada = { total: data.resumen.total_neto, ultimoCorteId: data.resumen.ultimo_corte_id };
                 }
 
                 const reporteBody = document.getElementById('tabla-corte-body');
@@ -8498,6 +8504,11 @@ ${linkVelocidad}
             }
             // ---------------------------------lbl-saldo-en-caja-print , lbl-entregado-admin-print
             
+            // Desactivamos el botón para que un doble clic no envíe el corte dos veces
+            const btnAutorizar = document.getElementById('btn-autorizar-corte');
+            btnAutorizar.disabled = true;
+            let corteGuardado = false;
+
             try {
                 const response = await fetch(`${urlBase}/api/procesar-corte`, {
                     method: 'POST',
@@ -8508,13 +8519,16 @@ ${linkVelocidad}
                         usuarioId: idCobrador, 
                         adminUser: user, 
                         adminPassword: pass,
-                        montoEntregado: montoEntregado 
+                        montoEntregado: montoEntregado,
+                        totalMostrado: cajaMostrada?.total,
+                        ultimoCorteId: cajaMostrada?.ultimoCorteId
                     })
                 });
                 
                 const data = await response.json();
 
                 if (response.ok) {
+                    corteGuardado = true;
                     lblSaldoEnCajaPrint.innerText = `$${(totalCajaDisponible - montoEntregado).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                     lblEntregadoAdminPrint.innerText = `$${montoEntregado.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                     
@@ -8524,9 +8538,18 @@ ${linkVelocidad}
                     imprimirReporte();
                 } else {
                     alert("❌ Error: " + data.error);
+                    if (data.caja_cambio) {
+                        document.getElementById('modal-admin').classList.add('hidden');
+                        await cargarWidgetCorte();
+                    }
                 }
             } catch (error) {
                 console.error("Error al procesar corte:", error);
+                alert(corteGuardado
+                    ? "⚠️ El corte sí se guardó, pero no se pudo abrir el reporte. Permite las ventanas emergentes e imprímelo desde el histórico."
+                    : "⚠️ No se pudo confirmar el corte. Recarga la página y revisa si quedó registrado antes de intentarlo otra vez.");
+            } finally {
+                btnAutorizar.disabled = false;
             }
         }
         

@@ -89,9 +89,21 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
        ni los de otro usuario, y validar en el servidor que el monto sea mayor a 0.
        Donde: /api/cancelar-ingreso-extra y /api/ingreso-extra.
 
-[ ] 8. Reactivar con pago: un paso queda fuera de la transaccion.
+[x] 8. Reactivar con pago: un paso queda fuera de la transaccion.
        Donde: /api/clientes/:id/reactivar-con-pago, en aplicarAjustesPendientes
        usar connection en lugar de db.
+
+[ ] 8.1 Evitar cobros duplicados. Si se corta la conexion al cobrar, la pantalla no
+        avisa y se puede repetir un pago que si se guardo.
+        Donde: procesarPagoFinal y las dos pantallas de reactivacion (dashboard.html),
+        /api/registrar-pago y /api/clientes/:id/reactivar-con-pago.
+        Listo cuando: repetir el mismo cobro por un error de red no crea otro folio.
+
+[ ] 8.2 Devolver el saldo a favor al cancelar un cobro. Hoy no se devuelve la parte
+        que cubrio un mes completo, porque se guarda sin pago vinculado (pago_id vacio).
+        Donde: cancelarOperacionPagoEnTransaccion y aplicarAjustesPendientes.
+        Revisar: las aplicaciones anteriores que ya estan sin pago vinculado.
+        Listo cuando: al cancelar, el saldo a favor queda igual que antes del cobro.
 
 --- CLIENTES DADOS DE BAJA ---
 

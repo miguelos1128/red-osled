@@ -3902,7 +3902,7 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             const pendienteMes = Math.max(costoMes - pagadoEnEsteMes - ajusteAAplicar, 0);
 
             if (pendienteMes <= 0 && ajusteAAplicar > 0) {
-                const ajusteAplicado = await aplicarAjustesPendientes(db, clienteId, etiquetaMes, ajusteAAplicar);
+                const ajusteAplicado = await aplicarAjustesPendientes(connection, clienteId, etiquetaMes, ajusteAAplicar);
                 registros.push({
                     mes: etiquetaMes,
                     monto: 0,

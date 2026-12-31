@@ -3972,6 +3972,15 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
 // RUTAS DE LECTURA DE CORTE (ACTUALIZADAS - PASO 3)
 // =======================================================
 
+// Reconoce el ingreso que crea /api/procesar-corte en la caja del administrador.
+// Se comprueba contra el corte real; "i" es el alias de ingresos_extra.
+const SQL_ES_RECEPCION_CORTE = `EXISTS (
+    SELECT 1 FROM cortes_caja cc
+    WHERE cc.admin_autorizo_id = i.usuario_id
+      AND cc.monto_entregado = i.monto
+      AND i.descripcion LIKE CONCAT('Recepción de corte de caja Folio #', cc.id, ' (%')
+)`;
+
 // 1. Obtener el Corte Actual (El día a día del cobrador)
 app.get('/api/corte-caja/:usuarioId', async (req, res) => {
     const { usuarioId } = req.params;
@@ -4022,10 +4031,11 @@ app.get('/api/corte-caja/:usuarioId', async (req, res) => {
 
         // 4. NUEVO: Obtener los ingresos extra pendientes
         const [ingresosExtra] = await db.query(
-            `SELECT id, fecha_ingreso, descripcion, monto, estado_corte 
-             FROM ingresos_extra 
-             WHERE usuario_id = ? AND estado_corte IN (0, 3) 
-             ORDER BY id DESC`,
+            `SELECT i.id, i.fecha_ingreso, i.descripcion, i.monto, i.estado_corte,
+                    ${SQL_ES_RECEPCION_CORTE} AS es_recepcion_corte
+             FROM ingresos_extra i
+             WHERE i.usuario_id = ? AND i.estado_corte IN (0, 3) 
+             ORDER BY i.id DESC`,
             [usuarioId]
         );
 
@@ -6003,9 +6013,24 @@ app.get('/api/admin/supervision-cortes/:adminId', async (req, res) => {
 app.post('/api/ingreso-extra', async (req, res) => {
     const { usuarioId, descripcion, monto } = req.body;
     try {
+        const montoCentavos = Math.round(Number(monto) * 100);
+        const descripcionLimpia = String(descripcion ?? '').trim();
+
+        if (!Number.isSafeInteger(montoCentavos) || montoCentavos <= 0) {
+            return res.status(400).json({ success: false, error: 'El monto del ingreso debe ser mayor a cero.' });
+        }
+        if (!descripcionLimpia || descripcionLimpia.length > 255) {
+            return res.status(400).json({ success: false, error: 'El concepto es obligatorio y no puede pasar de 255 caracteres.' });
+        }
+
+        const [usuarios] = await db.query('SELECT id FROM usuarios WHERE id = ? AND activo = 1', [usuarioId ?? null]);
+        if (usuarios.length === 0) {
+            return res.status(403).json({ success: false, error: 'Usuario no válido o inactivo.' });
+        }
+
         await db.query(
             'INSERT INTO ingresos_extra (usuario_id, descripcion, monto) VALUES (?, ?, ?)',
-            [usuarioId, descripcion, monto]
+            [usuarioId, descripcionLimpia, montoCentavos / 100]
         );
         res.json({ success: true, message: "Ingreso extra registrado correctamente" });
     } catch (error) {
@@ -6017,8 +6042,30 @@ app.post('/api/ingreso-extra', async (req, res) => {
 // Cancelar un ingreso extra (estado 3)
 app.post('/api/cancelar-ingreso-extra/:id', async (req, res) => {
     const idIngreso = req.params.id;
+    const usuarioId = req.body?.usuarioId ?? null;
     try {
-        await db.query('UPDATE ingresos_extra SET estado_corte = 3 WHERE id = ?', [idIngreso]);
+        const [ingresos] = await db.query(
+            `SELECT ${SQL_ES_RECEPCION_CORTE} AS es_recepcion_corte
+             FROM ingresos_extra i
+             WHERE i.id = ? AND i.usuario_id = ? AND i.estado_corte = 0`,
+            [idIngreso, usuarioId]
+        );
+        if (ingresos.length > 0 && ingresos[0].es_recepcion_corte) {
+            return res.status(409).json({
+                success: false,
+                error: 'Este ingreso es la recepción de un corte de caja y no se puede cancelar. Si hay un error, registra un gasto o ingreso de ajuste.'
+            });
+        }
+
+        // El UPDATE repite las condiciones por si un corte lo cierra en este momento
+        const [resultado] = await db.query(
+            'UPDATE ingresos_extra SET estado_corte = 3 WHERE id = ? AND usuario_id = ? AND estado_corte = 0',
+            [idIngreso, usuarioId]
+        );
+        if (resultado.affectedRows === 0) {
+            return res.status(404).json({ success: false, error: 'No se encontró el ingreso pendiente. Puede que ya esté en un corte; recarga la página.' });
+        }
+
         res.json({ success: true, message: "Ingreso extra cancelado" });
     } catch (error) {
         res.status(500).json({ error: error.message });

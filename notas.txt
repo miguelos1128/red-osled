@@ -78,7 +78,7 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
        Donde: /api/procesar-corte, quitar el connection.release() que esta antes
        del error 401 (el finally ya la libera).
 
-[ ] 5. Corte de caja: un pago que entra mientras se hace el corte puede quedar
+[x] 5. Corte de caja: un pago que entra mientras se hace el corte puede quedar
        cerrado sin sumarse en el total.
        Donde: /api/procesar-corte, bloquear los registros antes de sumarlos.
 

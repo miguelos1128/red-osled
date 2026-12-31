@@ -50,49 +50,102 @@ prueba de commit
             }
 
 
+==================================================================
+PLAN DE MEJORAS (revision del 30/12/2026)
+Ordenado del mas importante al menos importante.
+[x] = terminado   [ ] = pendiente
+Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio.
+==================================================================
 
+--- SEGURIDAD URGENTE ---
 
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Hector Ricardo Panaderia4272786167miguelos1128@gmail.com
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES (', 'Hector Ricardo Panaderia, '4272786167, 'miguelos1128@gmail.com
+[x] 1. Cambiar la contraseña de MySQL, porque estaba escrita en db-test.js --- OK
+       Tambien se elimino db-test.js; la unica conexion es la de app.js con el .env.
 
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Hector Ricardo Panaderia', '4272786167', 'miguelos1128@gmail.com', '
+[ ] 2. Agregar sesiones reales en el servidor.
+       Hoy el servidor cree el rol y el usuario que manda el navegador.
+       Listo cuando: sin iniciar sesion ninguna ruta de datos responde, y cada
+       ruta valida en el servidor el rol y las localidades del usuario.
 
+[ ] 3. Cifrar (hash) las contraseñas de los usuarios, por ejemplo con bcrypt.
+       Revisar: login, crear usuario, cambiar contraseña y procesar-corte.
+       Listo cuando: en la tabla usuarios no se puede leer ninguna contraseña.
 
+--- ERRORES QUE PUEDEN DESCUADRAR EL DINERO ---
 
+[x] 4. Corte de caja: con clave de administrador incorrecta la conexion se libera
+       dos veces y dos cobros pueden mezclarse.
+       Donde: /api/procesar-corte, quitar el connection.release() que esta antes
+       del error 401 (el finally ya la libera).
 
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Hector Ricardo Panaderia', '4272786167', 'miguelos1128@gmail.com', 'Bañe', 'activo', '44218', '3', '42', '65', '8M', '200
+[ ] 5. Corte de caja: un pago que entra mientras se hace el corte puede quedar
+       cerrado sin sumarse en el total.
+       Donde: /api/procesar-corte, bloquear los registros antes de sumarlos.
 
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Hector Ricardo Panaderia', '4272786167', 'miguelos1128@truper.com', 'Bañe', 'activo', '2021-01-22', '3', '42', '65', '8M', '200.00');
+[ ] 6. Corte de caja: validar en el servidor el monto entregado (que no sea
+       negativo ni mayor a lo que hay en caja) y que el administrador este activo.
 
+[ ] 7. Ingresos extra: no permitir cancelar los que ya estan en un corte cerrado
+       ni los de otro usuario, y validar en el servidor que el monto sea mayor a 0.
+       Donde: /api/cancelar-ingreso-extra y /api/ingreso-extra.
 
+[ ] 8. Reactivar con pago: un paso queda fuera de la transaccion.
+       Donde: /api/clientes/:id/reactivar-con-pago, en aplicarAjustesPendientes
+       usar connection en lugar de db.
 
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Bernardino Perez Resendiz', '4271325337', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2021-01-29', '25', '174', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Ana Patricia Hernandez', '4271966471', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2021-02-02', '10', '175', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Arcomex Ramiro Morales ', '7291100845', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2023-12-30', '30', '181', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Alejandro González ', '5534467549', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-01-03', '3', '182', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Gabriela Gonzalez', '7122171798', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-02-06', '6', '183', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Lorena Ledezma Dorantes', '4271238207', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-03-07', '7', '179', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Yeni Ledezma ', '7121483657', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-03-30', '30', '177', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Papá Richar Hector Trejo Ugalde', '4271211993', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-05-01', '1', '172', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Carlos eduardo Gonzalez Resendiz (insector) Karla', '4271263027', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-05-18', '18', '176', '65', '16M', '600');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Victor Taxista', '4271047826', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-06-29', '29', '178', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Jimena Garcia Huerta', '5561982251', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2024-10-23', '23', '185', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Carlos Rios VALADEZ', '5514327163', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-04-08', '8', '186', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Rosario Valadez Garcia', '4274273514', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-06-29', '29', '189', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('RENTA Ricardo Daniel Rios Velazquez (Magdalena Rios)', '712 381 4787', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-06-08', '8', '188', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Fidel Acevedo Rios', '5631899273', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-05-30', '30', '187', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('RENTA - Ignacio CALLEJAS Resendiz -Margarito', '4272421199', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-08-07', '7', '201', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Isidro Ledesma', '4272033680', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-09-07', '7', '202', '65', '16M', '600');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('RENTA - Argelia Velzquez', '5534542565', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-10-05', '5', '203', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Francisco Javier Velazquez', '4272014418', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-11-01', '1', '204', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Rosalinda Ledesma Morales', '4272739711', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-12-06', '6', '205', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('RENTA juan Ledezma / Lorena Ledezma Dorantes 2', '4271238207', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2025-12-24', '24', '206', '65', '8M', '400');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Simon Ledesma Hernandez', '5613206939', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2026-01-10', '10', '207', '65', '16M', '600');
-INSERT INTO `sistema_pagos_prod`.`clientes` (`nombre_completo`, `telefono`, `correo`, `direccion`, `estado_servicio`, `fecha_instalacion`, `dia_pago`, `direccion_ip`, `señal`, `paquete`, `costo_mensual`) VALUES ('Juan Miguel Martínez López', '4463367319', 'miguelos1128@gmail.com', 'Bañe', 'activo', '2026-01-17', '17', '209', '65', '16M', '600');
+--- CLIENTES DADOS DE BAJA ---
 
+[ ] 9. DECIDIR: ¿el adeudo se congela en la fecha de baja? ¿sigue creciendo durante
+       una suspension por falta de pago? Hoy crece en los dos casos.
+       Despues ajustar calcularEstadoCuentaServidor.
 
+[ ] 10. La busqueda muestra a los clientes de baja como "Activo".
+        Ocultarlos o mostrarlos con la etiqueta "Baja".
 
+[ ] 11. Terminar el boton "Reactivar cliente" (hoy dice "Próximamente").
 
+--- OPERACION Y RESPALDO ---
 
+[ ] 12. Los logs no se guardan en archivo desde el 03/09/2026.
+        Donde: app.js, quitar las funciones repetidas obtenerIpCliente,
+        registrarUso y registrarError. HACER JUNTO CON EL 13.
 
+[ ] 13. Server.bat: quitar --watch, porque puede reiniciar el servidor cada vez que
+        se escribe un log.
 
+[ ] 14. Sacar la carpeta logs/ de Git (git rm -r --cached logs).
+
+[ ] 15. Registrar en la bitacora: cortes, bajas, suspensiones, cancelaciones,
+        cambios de paquete y cambios rapidos de telefono y alias.
+
+[ ] 16. Guardar en sql/ la estructura completa de la base de datos (sin datos),
+        para poder instalar el sistema desde cero.
+
+[ ] 16.1 Sacar de app.js los cambios de estructura de tablas (CREATE/ALTER) que se
+        ejecutan en cada arranque y guardarlos como archivos SQL numerados en sql/.
+        Donde: las 4 funciones asegurar... que llama iniciarServidor.
+        Antes de publicarlo: confirmar que produccion ya tenga esas tablas y columnas.
+        Al terminar, quitar los permisos en cada base (como root):
+        REVOKE CREATE, ALTER ON sistema_pagos_qa.* FROM 'app_user'@'localhost';
+        Listo cuando: el servidor arranca sin esos dos permisos.
+
+--- ORDEN DEL CODIGO ---
+
+[ ] 17. Mostrar como texto lo que escriben los usuarios (usar escaparHtml en nombres,
+        gastos e ingresos extra del dashboard).
+
+[ ] 18. Agregar pruebas automaticas, empezando por el calculo de adeudos y cobros.
+
+[ ] 19. Quitar codigo repetido y comentado: abrirDetallesCliente esta dos veces y la
+        logica de cobro esta copiada en pago normal y en reactivacion.
+
+[ ] 20. Dividir app.js y dashboard.html en archivos mas pequeños.
+
+[ ] 21. Crear un README (como instalar y arrancar) y el script "start" en package.json.
+
+[ ] 22. Borrar las ramas viejas que ya no se ocupan.
+
+--- FUNCIONES PENDIENTES ---
+
+[ ] 23. Generar el corte con libreria para descargar el PDF (hoy se imprime desde
+        el navegador).

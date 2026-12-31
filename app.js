@@ -4359,6 +4359,10 @@ app.post('/api/procesar-corte', async (req, res) => {
         // B) INICIAMOS LA TRANSACCIÓN
         await connection.beginTransaction();
 
+        // Bloqueamos al cobrador: sus movimientos nuevos esperan a que termine el corte
+        // y quedan para el siguiente. Debe ir antes de leer cualquier dato de su caja.
+        await connection.query('SELECT id FROM usuarios WHERE id = ? FOR UPDATE', [usuarioId]);
+
         // C) 1. Rescatamos el Saldo Inicial (Lo que quedó en la caja en el último corte)
         const [resSaldo] = await connection.query(
             'SELECT monto_retenido FROM cortes_caja WHERE usuario_id = ? ORDER BY id DESC LIMIT 1',
@@ -4366,15 +4370,38 @@ app.post('/api/procesar-corte', async (req, res) => {
         );
         const saldoInicial = resSaldo.length > 0 ? parseFloat(resSaldo[0].monto_retenido) : 0.00;
 
-        // C) 2. Sumamos todos los rubros activos
-        const [resPagos] = await connection.query('SELECT SUM(monto) as total FROM pagos WHERE usuario_id = ? AND estado_corte = 0', [usuarioId]);
-        const totalCobrado = parseFloat(resPagos[0].total) || 0;
+        // C) 2. Bloqueamos los movimientos por su id y sumamos solo los activos.
+        // Se trabaja por id para cerrar exactamente lo que se sumó y no chocar con
+        // movimientos nuevos que estén esperando (evita deadlocks).
+        const bloquearMovimientos = async (tabla) => {
+            const [pendientes] = await connection.query(
+                'SELECT id FROM ?? WHERE usuario_id = ? AND estado_corte IN (0, 3)',
+                [tabla, usuarioId]
+            );
+            if (pendientes.length === 0) return { total: 0, activos: [], cancelados: [] };
 
-        const [resGastos] = await connection.query('SELECT SUM(monto) as total FROM gastos WHERE usuario_id = ? AND estado_corte = 0', [usuarioId]);
-        const totalGastos = parseFloat(resGastos[0].total) || 0;
+            const [filas] = await connection.query(
+                'SELECT id, monto, estado_corte FROM ?? FORCE INDEX (PRIMARY) WHERE id IN (?) ORDER BY id FOR UPDATE',
+                [tabla, pendientes.map(fila => fila.id)]
+            );
+            const activos = filas.filter(fila => fila.estado_corte === 0);
+            // Sumamos en centavos para no arrastrar errores de decimales
+            const centavos = activos.reduce((suma, fila) => suma + Math.round(parseFloat(fila.monto) * 100), 0);
 
-        const [resIngresos] = await connection.query('SELECT SUM(monto) as total FROM ingresos_extra WHERE usuario_id = ? AND estado_corte = 0', [usuarioId]);
-        const totalIngresos = parseFloat(resIngresos[0].total) || 0;
+            return {
+                total: centavos / 100,
+                activos: activos.map(fila => fila.id),
+                cancelados: filas.filter(fila => fila.estado_corte === 3).map(fila => fila.id)
+            };
+        };
+
+        const pagosCorte = await bloquearMovimientos('pagos');
+        const gastosCorte = await bloquearMovimientos('gastos');
+        const ingresosCorte = await bloquearMovimientos('ingresos_extra');
+
+        const totalCobrado = pagosCorte.total;
+        const totalGastos = gastosCorte.total;
+        const totalIngresos = ingresosCorte.total;
 
         // D) LA FÓRMULA MATEMÁTICA MAESTRA
         const totalCajaFisica = saldoInicial + totalCobrado + totalIngresos - totalGastos;
@@ -4391,14 +4418,21 @@ app.post('/api/procesar-corte', async (req, res) => {
         const corteId = insertCorte.insertId;
 
         // F) Aplicamos el candado a TODO (Pagos, Gastos e Ingresos Extra)
+        const cerrarMovimientos = async (tabla, ids, estadoCorte) => {
+            if (ids.length === 0) return;
+            await connection.query(
+                'UPDATE ?? FORCE INDEX (PRIMARY) SET estado_corte = ?, corte_id = ? WHERE id IN (?)',
+                [tabla, estadoCorte, corteId, ids]
+            );
+        };
         // (Activos)
-        await connection.query('UPDATE pagos SET estado_corte = 1, corte_id = ? WHERE usuario_id = ? AND estado_corte = 0', [corteId, usuarioId]);
-        await connection.query('UPDATE gastos SET estado_corte = 1, corte_id = ? WHERE usuario_id = ? AND estado_corte = 0', [corteId, usuarioId]);
-        await connection.query('UPDATE ingresos_extra SET estado_corte = 1, corte_id = ? WHERE usuario_id = ? AND estado_corte = 0', [corteId, usuarioId]);
+        await cerrarMovimientos('pagos', pagosCorte.activos, 1);
+        await cerrarMovimientos('gastos', gastosCorte.activos, 1);
+        await cerrarMovimientos('ingresos_extra', ingresosCorte.activos, 1);
         // (Cancelados)
-        await connection.query('UPDATE pagos SET estado_corte = 4, corte_id = ? WHERE usuario_id = ? AND estado_corte = 3', [corteId, usuarioId]);
-        await connection.query('UPDATE gastos SET estado_corte = 4, corte_id = ? WHERE usuario_id = ? AND estado_corte = 3', [corteId, usuarioId]);
-        await connection.query('UPDATE ingresos_extra SET estado_corte = 4, corte_id = ? WHERE usuario_id = ? AND estado_corte = 3', [corteId, usuarioId]);
+        await cerrarMovimientos('pagos', pagosCorte.cancelados, 4);
+        await cerrarMovimientos('gastos', gastosCorte.cancelados, 4);
+        await cerrarMovimientos('ingresos_extra', ingresosCorte.cancelados, 4);
 
         // G) TRANSFERENCIA AUTOMÁTICA AL ADMINISTRADOR (Nivel ERP)
         if (entregado > 0) {

@@ -50,21 +50,102 @@ prueba de commit
             }
 
 
+==================================================================
+PLAN DE MEJORAS (revision del 30/12/2026)
+Ordenado del mas importante al menos importante.
+[x] = terminado   [ ] = pendiente
+Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio.
+==================================================================
 
+--- SEGURIDAD URGENTE ---
 
+[x] 1. Cambiar la contraseña de MySQL, porque estaba escrita en db-test.js --- OK
+       Tambien se elimino db-test.js; la unica conexion es la de app.js con el .env.
 
+[ ] 2. Agregar sesiones reales en el servidor.
+       Hoy el servidor cree el rol y el usuario que manda el navegador.
+       Listo cuando: sin iniciar sesion ninguna ruta de datos responde, y cada
+       ruta valida en el servidor el rol y las localidades del usuario.
 
+[ ] 3. Cifrar (hash) las contraseñas de los usuarios, por ejemplo con bcrypt.
+       Revisar: login, crear usuario, cambiar contraseña y procesar-corte.
+       Listo cuando: en la tabla usuarios no se puede leer ninguna contraseña.
 
+--- ERRORES QUE PUEDEN DESCUADRAR EL DINERO ---
 
+[ ] 4. Corte de caja: con clave de administrador incorrecta la conexion se libera
+       dos veces y dos cobros pueden mezclarse.
+       Donde: /api/procesar-corte, quitar el connection.release() que esta antes
+       del error 401 (el finally ya la libera).
 
+[ ] 5. Corte de caja: un pago que entra mientras se hace el corte puede quedar
+       cerrado sin sumarse en el total.
+       Donde: /api/procesar-corte, bloquear los registros antes de sumarlos.
 
+[ ] 6. Corte de caja: validar en el servidor el monto entregado (que no sea
+       negativo ni mayor a lo que hay en caja) y que el administrador este activo.
 
+[ ] 7. Ingresos extra: no permitir cancelar los que ya estan en un corte cerrado
+       ni los de otro usuario, y validar en el servidor que el monto sea mayor a 0.
+       Donde: /api/cancelar-ingreso-extra y /api/ingreso-extra.
 
+[ ] 8. Reactivar con pago: un paso queda fuera de la transaccion.
+       Donde: /api/clientes/:id/reactivar-con-pago, en aplicarAjustesPendientes
+       usar connection en lugar de db.
 
+--- CLIENTES DADOS DE BAJA ---
 
+[ ] 9. DECIDIR: ¿el adeudo se congela en la fecha de baja? ¿sigue creciendo durante
+       una suspension por falta de pago? Hoy crece en los dos casos.
+       Despues ajustar calcularEstadoCuentaServidor.
 
+[ ] 10. La busqueda muestra a los clientes de baja como "Activo".
+        Ocultarlos o mostrarlos con la etiqueta "Baja".
 
+[ ] 11. Terminar el boton "Reactivar cliente" (hoy dice "Próximamente").
 
+--- OPERACION Y RESPALDO ---
 
+[ ] 12. Los logs no se guardan en archivo desde el 03/09/2026.
+        Donde: app.js, quitar las funciones repetidas obtenerIpCliente,
+        registrarUso y registrarError. HACER JUNTO CON EL 13.
 
+[ ] 13. Server.bat: quitar --watch, porque puede reiniciar el servidor cada vez que
+        se escribe un log.
 
+[ ] 14. Sacar la carpeta logs/ de Git (git rm -r --cached logs).
+
+[ ] 15. Registrar en la bitacora: cortes, bajas, suspensiones, cancelaciones,
+        cambios de paquete y cambios rapidos de telefono y alias.
+
+[ ] 16. Guardar en sql/ la estructura completa de la base de datos (sin datos),
+        para poder instalar el sistema desde cero.
+
+[ ] 16.1 Sacar de app.js los cambios de estructura de tablas (CREATE/ALTER) que se
+        ejecutan en cada arranque y guardarlos como archivos SQL numerados en sql/.
+        Donde: las 4 funciones asegurar... que llama iniciarServidor.
+        Antes de publicarlo: confirmar que produccion ya tenga esas tablas y columnas.
+        Al terminar, quitar los permisos en cada base (como root):
+        REVOKE CREATE, ALTER ON sistema_pagos_qa.* FROM 'app_user'@'localhost';
+        Listo cuando: el servidor arranca sin esos dos permisos.
+
+--- ORDEN DEL CODIGO ---
+
+[ ] 17. Mostrar como texto lo que escriben los usuarios (usar escaparHtml en nombres,
+        gastos e ingresos extra del dashboard).
+
+[ ] 18. Agregar pruebas automaticas, empezando por el calculo de adeudos y cobros.
+
+[ ] 19. Quitar codigo repetido y comentado: abrirDetallesCliente esta dos veces y la
+        logica de cobro esta copiada en pago normal y en reactivacion.
+
+[ ] 20. Dividir app.js y dashboard.html en archivos mas pequeños.
+
+[ ] 21. Crear un README (como instalar y arrancar) y el script "start" en package.json.
+
+[ ] 22. Borrar las ramas viejas que ya no se ocupan.
+
+--- FUNCIONES PENDIENTES ---
+
+[ ] 23. Generar el corte con libreria para descargar el PDF (hoy se imprime desde
+        el navegador).

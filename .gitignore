@@ -10,3 +10,6 @@ logs/
 # Archivos de sistema operativo
 .DS_Store
 Thumbs.db
+
+# Credenciales de los scripts de respaldo
+*.cnf

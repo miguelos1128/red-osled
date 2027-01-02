@@ -1747,6 +1747,20 @@ async function crearOperacionPago(connection, clienteId, usuarioId, montoRecibid
     return { id: resultado.insertId, folio, monto_recibido: Number(montoRecibido), tipo_operacion: tipoOperacion };
 }
 
+// Lo que ya tiene cubierto cada mes: pagos + saldo a favor aplicado.
+// Sin el saldo a favor, un mes futuro ya cubierto se volvería a cobrar.
+function calcularCubiertoPorMes(pagos, estadoCuenta) {
+    const cubierto = {};
+    const sumar = (mes, monto) => {
+        cubierto[mes] = Number(((cubierto[mes] || 0) + (parseFloat(monto) || 0)).toFixed(2));
+    };
+
+    pagos.forEach(pago => sumar(pago.mes_pagado, pago.monto));
+    Object.entries(estadoCuenta.servicio.ajustes.aplicado_por_mes).forEach(([mes, monto]) => sumar(mes, monto));
+
+    return cubierto;
+}
+
 app.post('/api/registrar-pago', async (req, res) => {
     const { clienteId, montoRecibido, usuarioId } = req.body;
     const connection = await db.getConnection();
@@ -1776,14 +1790,10 @@ app.post('/api/registrar-pago', async (req, res) => {
             [clienteId]
         );
 
-        const historial = {};
-        pagosExistentes.forEach(pago => {
-            historial[pago.mes_pagado] = (historial[pago.mes_pagado] || 0) + (parseFloat(pago.monto) || 0);
-        });
-
         const bitacora = await consultarBitacoraServicio(connection, clienteId);
         const historialPaquetes = await consultarHistorialPaquetes(connection, clienteId);
         const estadoCuenta = calcularEstadoCuentaServidor(clienteData, pagosExistentes, bitacora, historialPaquetes);
+        const historial = calcularCubiertoPorMes(pagosExistentes, estadoCuenta);
         const cambiosFechaPago = obtenerCambiosFechaPago(bitacora);
         let ajustePendienteDisponible = parseFloat(estadoCuenta.monto_ajustes_pendientes) || 0;
         const operacionPago = await crearOperacionPago(connection, clienteId, usuarioId, montoTotalRecibido);
@@ -3760,10 +3770,7 @@ app.post('/api/clientes/:id/reactivar-con-pago', async (req, res) => {
             suspension: activos[0]
         });
 
-        const historial = {};
-        pagosExistentes.forEach(pago => {
-            historial[pago.mes_pagado] = (historial[pago.mes_pagado] || 0) + (parseFloat(pago.monto) || 0);
-        });
+        const historial = calcularCubiertoPorMes(pagosExistentes, estadoCuenta);
 
         let saldoRestante = montoTotalRecibido;
         let ajustePendienteDisponible = parseFloat(estadoCuenta.monto_ajustes_pendientes) || 0;

@@ -99,11 +99,16 @@ Al terminar uno: probarlo, marcarlo con [x] y hacer un commit solo de ese cambio
         /api/registrar-pago y /api/clientes/:id/reactivar-con-pago.
         Listo cuando: repetir el mismo cobro por un error de red no crea otro folio.
 
-[ ] 8.2 Devolver el saldo a favor al cancelar un cobro. Hoy no se devuelve la parte
-        que cubrio un mes completo, porque se guarda sin pago vinculado (pago_id vacio).
-        Donde: cancelarOperacionPagoEnTransaccion y aplicarAjustesPendientes.
-        Revisar: las aplicaciones anteriores que ya estan sin pago vinculado.
-        Listo cuando: al cancelar, el saldo a favor queda igual que antes del cobro.
+[x] 8.2 Un mes futuro cubierto con saldo a favor se volvia a cobrar (issue #17).
+        Donde: calcularCubiertoPorMes, en /api/registrar-pago y en
+        /api/clientes/:id/reactivar-con-pago.
+
+[ ] 8.3 Revisar los meses que pudieron cobrarse dos veces antes de corregir el 8.2.
+        En QA: BA260103, JU201101 y JU250501. Buscar tambien en produccion.
+
+[ ] 8.4 Por redondeo de centavos, a veces se guarda un renglon de pago de $0.
+        En QA: cliente con id 29, Agosto 2026. No cambia los montos.
+        Donde: calcularEstadoCuentaServidor, redondear pendienteSinAjuste.
 
 --- CLIENTES DADOS DE BAJA ---
 
